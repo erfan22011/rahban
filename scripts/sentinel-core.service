@@ -1,0 +1,19 @@
+[Unit]
+Description=Sentinel Core Engine
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sentinel
+Group=sentinel
+EnvironmentFile=/etc/sentinel/core.env
+ExecStart=/usr/local/bin/sentinel-core
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/sentinel
+
+[Install]
+WantedBy=multi-user.target

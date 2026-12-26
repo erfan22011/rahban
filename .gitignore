@@ -1,0 +1,23 @@
+# Runtime data, secrets, and encrypted backups (NEVER commit)
+data/
+agent-data/
+*.key
+*.crt
+*.pem
+*.enc
+.master.key
+.admin.token
+sentinel_state.json
+*.tmp
+
+# Build artifacts & release archives
+bin/
+dist/
+*.exe
+*.tar.gz
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

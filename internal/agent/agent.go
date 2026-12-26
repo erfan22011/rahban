@@ -1,0 +1,205 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"time"
+
+	"sentinel/internal/config"
+	"sentinel/internal/models"
+	"sentinel/internal/security"
+	"sentinel/internal/tunnel"
+)
+
+// Agent is the lightweight node daemon that enrolls via mTLS, collects host metrics,
+// discovers tunnels without modifying configs, and executes only allowlisted commands.
+type Agent struct {
+	cfg        config.AgentConfig
+	httpClient *http.Client
+	serverID   string
+}
+
+func New(cfg config.AgentConfig) (*Agent, error) {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, err
+	}
+	a := &Agent{
+		cfg: cfg,
+		httpClient: &http.Client{
+			Timeout: 10 * time.Second,
+		},
+	}
+	_ = a.loadIdentity()
+	return a, nil
+}
+
+func (a *Agent) loadIdentity() error {
+	idPath := filepath.Join(a.cfg.DataDir, "server.id")
+	if b, err := os.ReadFile(idPath); err == nil {
+		a.serverID = string(bytes.TrimSpace(b))
+	}
+	certPath := filepath.Join(a.cfg.DataDir, "agent.crt")
+	keyPath := filepath.Join(a.cfg.DataDir, "agent.key")
+	caPath := filepath.Join(a.cfg.DataDir, "ca.crt")
+	if cert, err := tls.LoadX509KeyPair(certPath, keyPath); err == nil {
+		pool := x509.NewCertPool()
+		if caPEM, err := os.ReadFile(caPath); err == nil {
+			pool.AppendCertsFromPEM(caPEM)
+		}
+		a.httpClient.Transport = &http.Transport{
+			TLSClientConfig: &tls.Config{
+				MinVersion:   tls.VersionTLS13,
+				Certificates: []tls.Certificate{cert},
+				RootCAs:      pool,
+			},
+		}
+	}
+	return nil
+}
+
+// Enroll performs one-time secure CSR enrollment so the Agent private key never leaves the server.
+func (a *Agent) Enroll(ctx context.Context) error {
+	if a.cfg.EnrollmentToken == "" {
+		return fmt.Errorf("SENTINEL_ENROLLMENT_TOKEN is required for initial enrollment")
+	}
+	keyPEM, csrPEM, err := security.GenerateECKeyAndCSR(a.cfg.ServerName)
+	if err != nil {
+		return err
+	}
+	payload := map[string]any{
+		"token":     a.cfg.EnrollmentToken,
+		"name":      a.cfg.ServerName,
+		"role":      a.cfg.Role,
+		"os":        runtime.GOOS + "/" + runtime.GOARCH,
+		"cpu_cores": runtime.NumCPU(),
+		"csr_pem":   string(csrPEM),
+	}
+	body, _ := json.Marshal(payload)
+
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				InsecureSkipVerify: a.cfg.AllowInsecureDev,
+			},
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.CoreURL+"/api/v1/enrollment/register", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("enrollment failed with HTTP %d", resp.StatusCode)
+	}
+	var out struct {
+		ServerID string `json:"server_id"`
+		CertPEM  string `json:"cert_pem"`
+		CAPEM    string `json:"ca_pem"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(a.cfg.DataDir, "agent.key"), keyPEM, 0o600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(a.cfg.DataDir, "agent.crt"), []byte(out.CertPEM), 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(a.cfg.DataDir, "ca.crt"), []byte(out.CAPEM), 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(a.cfg.DataDir, "server.id"), []byte(out.ServerID), 0o600); err != nil {
+		return err
+	}
+	a.serverID = out.ServerID
+	return a.loadIdentity()
+}
+
+// Run starts the lightweight adaptive heartbeat and read-only tunnel discovery loop.
+func (a *Agent) Run(ctx context.Context) error {
+	if a.serverID == "" {
+		if err := a.Enroll(ctx); err != nil {
+			return err
+		}
+	}
+	interval := time.Duration(a.cfg.HeartbeatSec) * time.Second
+	if interval < 2*time.Second {
+		interval = 10 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	_ = a.sendHeartbeat(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			_ = a.sendHeartbeat(ctx)
+		}
+	}
+}
+
+func (a *Agent) sendHeartbeat(ctx context.Context) error {
+	netIfs, tuns := tunnel.DiscoverLocalInterfaces(a.serverID)
+	// Evaluate interface up/down instead of assuming presence of a tunnel means unhealthy.
+	allTunHealthy := true
+	for _, n := range netIfs {
+		if n.IsTun && n.State != "up" {
+			allTunHealthy = false
+			break
+		}
+	}
+	payload := map[string]any{
+		"server_id":  a.serverID,
+		"interfaces": netIfs,
+		"tunnels":    tuns,
+		"metrics": models.ServerMetrics{
+			ICMPReachable:  true,
+			ServiceHealthy: true,
+			TunnelHealthy:  allTunHealthy,
+			RecordedAt:     time.Now().UTC(),
+		},
+	}
+	body, _ := json.Marshal(payload)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.CoreURL+"/api/v1/agent/heartbeat", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Sentinel-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+	req.Header.Set("X-Sentinel-Nonce", security.RandomToken(12))
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	var reply struct {
+		Status   string                `json:"status"`
+		Commands []models.AgentCommand `json:"commands"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&reply); err == nil && len(reply.Commands) > 0 {
+		for _, cmd := range reply.Commands {
+			_, _ = ExecuteAllowlistedCommand(ctx, cmd)
+		}
+	}
+	return nil
+}

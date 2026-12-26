@@ -1,0 +1,392 @@
+package models
+
+import "time"
+
+// ServerRole defines the operational role of a managed server.
+type ServerRole string
+
+const (
+	RolePrimary ServerRole = "primary"
+	RoleStandby ServerRole = "standby"
+	RoleTransit ServerRole = "transit"
+	RoleEdge    ServerRole = "edge"
+)
+
+// ServerStatus defines the state machine status of a managed server.
+type ServerStatus string
+
+const (
+	StatusHealthy        ServerStatus = "healthy"
+	StatusSuspect        ServerStatus = "suspect"
+	StatusDegraded       ServerStatus = "degraded"
+	StatusFailed         ServerStatus = "failed"
+	StatusRecovering     ServerStatus = "recovering"
+	StatusStandby        ServerStatus = "standby"
+	StatusFailoverActive ServerStatus = "failover_active"
+	StatusUnknown        ServerStatus = "unknown"
+)
+
+// TunnelType enumerates supported tunnel protocols/services.
+type TunnelType string
+
+const (
+	TunnelWireGuard       TunnelType = "wireguard"
+	TunnelWireGuardGaming TunnelType = "wireguard_gaming"
+	TunnelLocalIP         TunnelType = "local_ip"
+	TunnelIPX             TunnelType = "ipx"
+	TunnelStealthTLS      TunnelType = "stealth_tls"
+	TunnelGRE             TunnelType = "gre"
+	TunnelIPIP            TunnelType = "ipip"
+	TunnelVXLAN           TunnelType = "vxlan"
+	TunnelOpenVPN         TunnelType = "openvpn"
+	TunnelSSH             TunnelType = "ssh"
+	TunnelGost            TunnelType = "gost"
+	TunnelBackhaul        TunnelType = "backhaul"
+	TunnelRathole         TunnelType = "rathole"
+)
+
+// TunnelStatus defines verified operational health of a tunnel.
+type TunnelStatus string
+
+const (
+	TunnelHealthy  TunnelStatus = "healthy"
+	TunnelDegraded TunnelStatus = "degraded"
+	TunnelDown     TunnelStatus = "down"
+	TunnelUnknown  TunnelStatus = "unknown"
+)
+
+// FailureCategory represents the 7-category failure taxonomy.
+type FailureCategory string
+
+const (
+	FailServerUnavailable   FailureCategory = "server_unavailable"
+	FailNetworkConnectivity FailureCategory = "network_connectivity_failure"
+	FailTunnel              FailureCategory = "tunnel_failure"
+	FailRouting             FailureCategory = "routing_failure"
+	FailService             FailureCategory = "service_failure"
+	FailResourceExhaustion  FailureCategory = "resource_exhaustion"
+	FailProvider            FailureCategory = "provider_failure"
+)
+
+// Server represents a managed infrastructure node.
+// Credentials and private keys are NEVER stored here or returned via API.
+type Server struct {
+	ID              string         `json:"id"`
+	Name            string         `json:"name"`
+	IP              string         `json:"ip"`
+	SSHPort         int            `json:"ssh_port"`
+	Role            ServerRole     `json:"role"`
+	Status          ServerStatus   `json:"status"`
+	OS              string         `json:"os"`
+	CPUCores        int            `json:"cpu_cores"`
+	RAMMB           int            `json:"ram_mb"`
+	DiskGB          int            `json:"disk_gb"`
+	AgentVersion    string         `json:"agent_version"`
+	CertFingerprint string         `json:"cert_fingerprint,omitempty"`
+	Region          string         `json:"region"`
+	Provider        string         `json:"provider,omitempty"`
+	HasOOB          bool           `json:"has_oob"`
+	Simulated       bool           `json:"simulated"`
+	FailCount       int            `json:"fail_count"`
+	SuccessCount    int            `json:"success_count"`
+	LastHeartbeat   time.Time      `json:"last_heartbeat"`
+	LastStateChange time.Time      `json:"last_state_change"`
+	LastFailoverAt  time.Time      `json:"last_failover_at,omitempty"`
+	Metrics         ServerMetrics  `json:"metrics"`
+	Interfaces      []NetInterface `json:"interfaces,omitempty"`
+	Routes          []RouteInfo    `json:"routes,omitempty"`
+	Services        []ServiceState `json:"services,omitempty"`
+	Tags            []string       `json:"tags,omitempty"`
+	CreatedAt       time.Time      `json:"created_at"`
+	UpdatedAt       time.Time      `json:"updated_at"`
+}
+
+type ServerMetrics struct {
+	CPUPercent        float64   `json:"cpu_percent"`
+	RAMPercent        float64   `json:"ram_percent"`
+	DiskPercent       float64   `json:"disk_percent"`
+	RxMbps            float64   `json:"rx_mbps"`
+	TxMbps            float64   `json:"tx_mbps"`
+	LatencyMs         float64   `json:"latency_ms"`
+	PacketLossPercent float64   `json:"packet_loss_percent"`
+	ActiveConnections int       `json:"active_connections"`
+	ICMPReachable     bool      `json:"icmp_reachable"`
+	ServiceHealthy    bool      `json:"service_healthy"`
+	TunnelHealthy     bool      `json:"tunnel_healthy"`
+	RecordedAt        time.Time `json:"recorded_at"`
+}
+
+type NetInterface struct {
+	Name   string `json:"name"`
+	State  string `json:"state"`
+	MTU    int    `json:"mtu"`
+	IPs    []string `json:"ips,omitempty"`
+	IsTun  bool   `json:"is_tun"`
+}
+
+type RouteInfo struct {
+	Destination string `json:"destination"`
+	Gateway     string `json:"gateway,omitempty"`
+	Interface   string `json:"interface"`
+	Metric      int    `json:"metric"`
+}
+
+type ServiceState struct {
+	Name    string `json:"name"`
+	Active  bool   `json:"active"`
+	SubState string `json:"sub_state"`
+}
+
+// Tunnel represents a discovered or managed network tunnel between two servers.
+// Private keys, PSKs, and raw secrets are strictly excluded.
+type Tunnel struct {
+	ID              string       `json:"id"`
+	Name            string       `json:"name"`
+	Type            TunnelType   `json:"type"`
+	SourceServerID  string       `json:"source_server_id"`
+	TargetServerID  string       `json:"target_server_id"`
+	InterfaceName   string       `json:"interface_name"`
+	LocalEndpoint   string       `json:"local_endpoint"`
+	RemoteEndpoint  string       `json:"remote_endpoint"`
+	Status          TunnelStatus `json:"status"`
+	IsPrimary       bool         `json:"is_primary"`
+	IsBackup        bool         `json:"is_backup"`
+	LatencyMs       float64      `json:"latency_ms"`
+	JitterMs        float64      `json:"jitter_ms"`
+	PacketLossPct   float64      `json:"packet_loss_percent"`
+	ThroughputMbps  float64      `json:"throughput_mbps"`
+	StabilityScore  float64      `json:"stability_score"`
+	AutoHealEnabled bool         `json:"auto_heal_enabled"`
+	RoutingDeps     []string     `json:"routing_deps,omitempty"`
+	LastHandshake   time.Time    `json:"last_handshake,omitempty"`
+	LastVerified    time.Time    `json:"last_verified"`
+	FailureReason   string       `json:"failure_reason,omitempty"`
+	Simulated       bool         `json:"simulated"`
+	Score           float64      `json:"score"`
+}
+
+// FailoverPolicy configures failover thresholds, hysteresis and cooldowns.
+type FailoverPolicy struct {
+	Enabled             bool    `json:"enabled"`
+	MinIndependentChecks int    `json:"min_independent_checks"`
+	HysteresisThreshold int     `json:"hysteresis_threshold"`
+	RecoveryThreshold   int     `json:"recovery_threshold"`
+	CooldownSec         int     `json:"cooldown_sec"`
+	MaxLatencyMs        float64 `json:"max_latency_ms"`
+	MaxPacketLossPct    float64 `json:"max_packet_loss_percent"`
+	AutoSwitchCloudflare bool   `json:"auto_switch_cloudflare"`
+}
+
+// RecoveryPolicy configures self-healing and circuit breaker safety.
+type RecoveryPolicy struct {
+	Enabled              bool `json:"enabled"`
+	MaxAttemptsPerWindow int  `json:"max_attempts_per_window"`
+	WindowSec            int  `json:"window_sec"`
+	CooldownSec          int  `json:"cooldown_sec"`
+	RequireBackupFirst   bool `json:"require_backup_first"`
+	AutoReturnToStandby  bool `json:"auto_return_to_standby"`
+}
+
+// CloudflareAccount holds encrypted API token metadata.
+// TokenEncrypted is never serialized to JSON API responses.
+type CloudflareAccount struct {
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	ZoneID         string    `json:"zone_id"`
+	Domain         string    `json:"domain"`
+	MaskedToken    string    `json:"masked_token"`
+	TokenEncrypted string    `json:"-"`
+	DryRun         bool      `json:"dry_run"`
+	Enabled        bool      `json:"enabled"`
+	LastSyncAt     time.Time `json:"last_sync_at,omitempty"`
+	LastError      string    `json:"last_error,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// DNSRecord represents a subdomain record managed by Sentinel for failover/switching.
+type DNSRecord struct {
+	ID               string    `json:"id"`
+	AccountID        string    `json:"account_id"`
+	CloudflareRecID  string    `json:"cloudflare_record_id,omitempty"`
+	Name             string    `json:"name"`
+	Type             string    `json:"type"`
+	Content          string    `json:"content"`
+	PreviousContent  string    `json:"previous_content,omitempty"`
+	TTL              int       `json:"ttl"`
+	Proxied          bool      `json:"proxied"`
+	PreviousProxied  bool      `json:"previous_proxied"`
+	PrimaryServerID  string    `json:"primary_server_id,omitempty"`
+	FallbackOrder    []string  `json:"fallback_order,omitempty"`
+	AutoFailover     bool      `json:"auto_failover"`
+	LastSwitchAt     time.Time `json:"last_switch_at,omitempty"`
+	LastSwitchReason string    `json:"last_switch_reason,omitempty"`
+	Simulated        bool      `json:"simulated"`
+}
+
+// BackupRecord represents an encrypted, integrity-verified configuration snapshot.
+type BackupRecord struct {
+	ID              string    `json:"id"`
+	Version         int       `json:"version"`
+	ServerID        string    `json:"server_id"`
+	Category        string    `json:"category"`
+	Description     string    `json:"description"`
+	FilePath        string    `json:"file_path"`
+	SHA256          string    `json:"sha256"`
+	SizeBytes       int64     `json:"size_bytes"`
+	Encrypted       bool      `json:"encrypted"`
+	Verified        bool      `json:"verified"`
+	RestoredFromID  string    `json:"restored_from_id,omitempty"`
+	Status          string    `json:"status"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+// LoadBalancerConfig holds optional multi-server traffic distribution settings.
+// CRITICAL RULE: Enabled MUST default to false.
+type LoadBalancerConfig struct {
+	Enabled         bool            `json:"enabled"`
+	Strategy        string          `json:"strategy"` // weighted | capacity | connection | health
+	SessionAffinity bool            `json:"session_affinity"`
+	ExcludeUnhealthy bool           `json:"exclude_unhealthy"`
+	Members         []LBMemberState `json:"members"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+}
+
+type LBMemberState struct {
+	ServerID      string  `json:"server_id"`
+	Weight        int     `json:"weight"`
+	Active        bool    `json:"active"`
+	EffectivePct  float64 `json:"effective_percent"`
+	ActiveConns   int     `json:"active_connections"`
+	HealthScore   float64 `json:"health_score"`
+	TrafficMbps   float64 `json:"traffic_mbps"`
+}
+
+// Event represents an operational alert, recovery, failover, DNS switch, or security event.
+type Event struct {
+	ID         string          `json:"id"`
+	Type       string          `json:"type"`
+	Severity   string          `json:"severity"` // info | warning | error | critical
+	Category   FailureCategory `json:"category,omitempty"`
+	ServerID   string          `json:"server_id,omitempty"`
+	TunnelID   string          `json:"tunnel_id,omitempty"`
+	Message    string          `json:"message"`
+	Details    string          `json:"details,omitempty"`
+	Actor      string          `json:"actor"`
+	Simulated  bool            `json:"simulated"`
+	CreatedAt  time.Time       `json:"created_at"`
+}
+
+// EnrollmentToken is a short-lived one-time token for secure Agent mTLS enrollment.
+type EnrollmentToken struct {
+	TokenHash string    `json:"token_hash"`
+	Role      ServerRole `json:"role"`
+	Label     string    `json:"label"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Used      bool      `json:"used"`
+	UsedBy    string    `json:"used_by,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// IssuedCertificate tracks issued Agent certificates for revocation/CRL checks.
+type IssuedCertificate struct {
+	SerialNumber string    `json:"serial_number"`
+	Fingerprint  string    `json:"fingerprint"`
+	ServerID     string    `json:"server_id"`
+	CommonName   string    `json:"common_name"`
+	NotBefore    time.Time `json:"not_before"`
+	NotAfter     time.Time `json:"not_after"`
+	Revoked      bool      `json:"revoked"`
+	RevokedAt    time.Time `json:"revoked_at,omitempty"`
+	RevokeReason string    `json:"revoke_reason,omitempty"`
+}
+
+// AuditLog records every automated and manual action without exposing secrets.
+type AuditLog struct {
+	ID        string    `json:"id"`
+	Actor     string    `json:"actor"`
+	Role      string    `json:"role"`
+	Action    string    `json:"action"`
+	Target    string    `json:"target"`
+	Outcome   string    `json:"outcome"`
+	Details   string    `json:"details,omitempty"`
+	IP        string    `json:"ip,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Settings aggregates runtime configurable platform settings.
+type Settings struct {
+	MonitorNormalSec int            `json:"monitor_normal_sec"`
+	MonitorFastSec   int            `json:"monitor_fast_sec"`
+	BackupRetention  int            `json:"backup_retention"`
+	RateLimitPerMin  int            `json:"rate_limit_per_min"`
+	Failover         FailoverPolicy `json:"failover"`
+	Recovery         RecoveryPolicy `json:"recovery"`
+}
+
+// TopologyGraph represents dynamic network topology for visualization.
+type TopologyGraph struct {
+	Nodes     []TopologyNode `json:"nodes"`
+	Edges     []TopologyEdge `json:"edges"`
+	UpdatedAt time.Time      `json:"updated_at"`
+}
+
+type TopologyNode struct {
+	ID        string       `json:"id"`
+	Name      string       `json:"name"`
+	IP        string       `json:"ip"`
+	Role      ServerRole   `json:"role"`
+	Status    ServerStatus `json:"status"`
+	Region    string       `json:"region"`
+	LatencyMs float64      `json:"latency_ms"`
+	CPUPct    float64      `json:"cpu_percent"`
+	RAMPct    float64      `json:"ram_percent"`
+	Simulated bool         `json:"simulated"`
+}
+
+type TopologyEdge struct {
+	ID             string       `json:"id"`
+	Source         string       `json:"source"`
+	Target         string       `json:"target"`
+	Name           string       `json:"name"`
+	Type           TunnelType   `json:"type"`
+	Status         TunnelStatus `json:"status"`
+	IsPrimary      bool         `json:"is_primary"`
+	IsBackup       bool         `json:"is_backup"`
+	LatencyMs      float64      `json:"latency_ms"`
+	PacketLossPct  float64      `json:"packet_loss_percent"`
+	ThroughputMbps float64      `json:"throughput_mbps"`
+	Score          float64      `json:"score"`
+}
+
+// DashboardSummary aggregates high-level real-time state.
+type DashboardSummary struct {
+	TotalServers     int                `json:"total_servers"`
+	HealthyServers   int                `json:"healthy_servers"`
+	FailedServers    int                `json:"failed_servers"`
+	StandbyServers   int                `json:"standby_servers"`
+	ActiveTunnels    int                `json:"active_tunnels"`
+	DegradedTunnels  int                `json:"degraded_tunnels"`
+	FailedTunnels    int                `json:"failed_tunnels"`
+	TotalTrafficMbps float64            `json:"total_traffic_mbps"`
+	AvgCPUPercent    float64            `json:"avg_cpu_percent"`
+	AvgRAMPercent    float64            `json:"avg_ram_percent"`
+	ActiveBackups    int                `json:"active_backups"`
+	CloudflareRecords int               `json:"cloudflare_records"`
+	LBEnabled        bool               `json:"lb_enabled"`
+	SimulationMode   bool               `json:"simulation_mode"`
+	LeaderID         string             `json:"leader_id"`
+	MTLSActive       bool               `json:"mtls_active"`
+	UpdatedAt        time.Time          `json:"updated_at"`
+}
+
+// AgentCommand represents an authorized, allowlisted command dispatched to an Agent.
+type AgentCommand struct {
+	ID        string            `json:"id"`
+	ServerID  string            `json:"server_id"`
+	Action    string            `json:"action"` // discover | restart_service | restart_tunnel | backup_snapshot | apply_route | verify_health
+	Params    map[string]string `json:"params,omitempty"`
+	Status    string            `json:"status"` // pending | running | succeeded | failed
+	Result    string            `json:"result,omitempty"`
+	CreatedAt time.Time         `json:"created_at"`
+	UpdatedAt time.Time         `json:"updated_at"`
+}
