@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"sentinel/internal/models"
@@ -26,6 +27,11 @@ type Config struct {
 	WebhookURLEnc       string `json:"-"`
 	MaskedWebhookURL    string `json:"masked_webhook_url"`
 	MinSeverity         string `json:"min_severity"` // info | warning | error | critical
+	AlertOnOutage       bool   `json:"alert_on_outage"`
+	AlertOnRecovery     bool   `json:"alert_on_recovery"`
+	AlertOnSwitch       bool   `json:"alert_on_switch"`
+	SendBackupReport    bool   `json:"send_backup_report"`    // Optional 12h encrypted backup summary (default OFF)
+	BackupReportHours   int    `json:"backup_report_hours"`   // Defaults to 12 when <= 0
 }
 
 type Notifier struct {
@@ -57,7 +63,28 @@ func (n *Notifier) SetTelegramBaseURL(u string) {
 }
 
 func (n *Notifier) SendEvent(ctx context.Context, cfg Config, ev models.Event) error {
-	if !cfg.Enabled || !severityMeets(ev.Severity, cfg.MinSeverity) {
+	if !cfg.Enabled {
+		return nil
+	}
+	evType := strings.ToLower(ev.Type)
+	matchedCategory := false
+	if strings.Contains(evType, "recover") || strings.Contains(evType, "heal") || strings.Contains(evType, "failback") {
+		if !cfg.AlertOnRecovery {
+			return nil
+		}
+		matchedCategory = true
+	} else if strings.Contains(evType, "failover") || strings.Contains(evType, "switch") || strings.Contains(evType, "rotate") {
+		if !cfg.AlertOnSwitch {
+			return nil
+		}
+		matchedCategory = true
+	} else if strings.Contains(evType, "down") || strings.Contains(evType, "fail") || strings.Contains(evType, "error") {
+		if !cfg.AlertOnOutage {
+			return nil
+		}
+		matchedCategory = true
+	}
+	if !matchedCategory && !severityMeets(ev.Severity, cfg.MinSeverity) {
 		return nil
 	}
 	var errs []error
@@ -72,6 +99,18 @@ func (n *Notifier) SendEvent(ctx context.Context, cfg Config, ev models.Event) e
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// SendReport delivers periodic backup/health reports directly (independent of MinSeverity).
+func (n *Notifier) SendReport(ctx context.Context, cfg Config, title, body string) error {
+	if !cfg.Enabled || !cfg.TelegramEnabled || cfg.TelegramTokenEnc == "" || cfg.TelegramChatID == "" {
+		return errors.New("telegram notifications are not enabled or configured")
+	}
+	return n.sendTelegram(ctx, cfg, models.Event{
+		Severity: "info",
+		Message:  title,
+		Details:  body,
+	})
 }
 
 func (n *Notifier) sendTelegram(ctx context.Context, cfg Config, ev models.Event) error {

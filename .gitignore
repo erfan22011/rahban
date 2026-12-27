@@ -13,8 +13,12 @@ sentinel_state.json
 # Build artifacts & release archives
 bin/
 dist/
+release/
 *.exe
+*.env
+*.token
 *.tar.gz
+*.zip
 
 # OS / Editor
 .DS_Store

@@ -42,7 +42,36 @@ const (
 	TunnelSSH             TunnelType = "ssh"
 	TunnelGost            TunnelType = "gost"
 	TunnelBackhaul        TunnelType = "backhaul"
+	TunnelBackhaulRev     TunnelType = "backhaul_rev"
+	TunnelBackhaulTCPMux  TunnelType = "backhaul_tcpmux"
+	TunnelBackhaulWS      TunnelType = "backhaul_ws"
+	TunnelBackhaulWSS     TunnelType = "backhaul_wss"
+	TunnelBackhaulWSMux   TunnelType = "backhaul_wsmux"
+	TunnelBackhaulWSSMux  TunnelType = "backhaul_wssmux"
+	TunnelBackhaulXWsMux  TunnelType = "backhaul_xwsmux"
+	TunnelBackhaulAnyTLS  TunnelType = "backhaul_anytls"
+	TunnelBackhaulTUN     TunnelType = "backhaul_tun"
+	TunnelIPXICMP         TunnelType = "ipx_icmp"
+	TunnelIPXBIP          TunnelType = "ipx_bip"
+	TunnelPengu           TunnelType = "pengutunnel"
+	TunnelPenguTCP        TunnelType = "pengutunnel_tcp"
+	TunnelPenguUDP        TunnelType = "pengutunnel_udp"
+	TunnelPenguWS         TunnelType = "pengutunnel_ws"
+	TunnelPenguWSS        TunnelType = "pengutunnel_wss"
+	TunnelPenguQUIC       TunnelType = "pengutunnel_quic"
+	TunnelPenguMux        TunnelType = "pengutunnel_mux"
+	TunnelPenguReality    TunnelType = "pengutunnel_reality"
 	TunnelRathole         TunnelType = "rathole"
+	TunnelRatholeRev      TunnelType = "rathole_rev"
+	TunnelGostRev         TunnelType = "gost_rev"
+	TunnelXrayRev         TunnelType = "xray_rev"
+	TunnelHysteria        TunnelType = "hysteria"
+	TunnelTUIC            TunnelType = "tuic"
+	TunnelShadowTLS       TunnelType = "shadowtls"
+	TunnelPaqet           TunnelType = "paqet"
+	TunnelWaterwall       TunnelType = "waterwall"
+	TunnelChisel          TunnelType = "chisel"
+	TunnelFRP             TunnelType = "frp"
 )
 
 // TunnelStatus defines verified operational health of a tunnel.
@@ -84,6 +113,11 @@ type Server struct {
 	AgentVersion    string         `json:"agent_version"`
 	CertFingerprint string         `json:"cert_fingerprint,omitempty"`
 	Region          string         `json:"region"`
+	Location        string         `json:"location,omitempty"` // iran | foreign
+	TunnelType       TunnelType     `json:"tunnel_type,omitempty"`
+	AutoHealDisabled bool           `json:"auto_heal_disabled"`
+	AuthSecretEnc    string         `json:"-"` // AES-256-GCM encrypted; NEVER returned via API
+	HasSecret       bool           `json:"has_secret"`
 	Provider        string         `json:"provider,omitempty"`
 	HasOOB          bool           `json:"has_oob"`
 	Simulated       bool           `json:"simulated"`
@@ -148,6 +182,11 @@ type Tunnel struct {
 	InterfaceName   string       `json:"interface_name"`
 	LocalEndpoint   string       `json:"local_endpoint"`
 	RemoteEndpoint  string       `json:"remote_endpoint"`
+	TunnelPort      int          `json:"tunnel_port,omitempty"`    // Unique outer transport port per server
+	Ports           string       `json:"ports,omitempty"`          // Shared config/inbound ports (may match standby tunnels)
+	FailoverGroup   string       `json:"failover_group,omitempty"` // Logical group for primary/standby auto-failover
+	Priority        int          `json:"priority,omitempty"`       // Lower = higher failover priority
+	Disabled        bool         `json:"disabled"`
 	Status          TunnelStatus `json:"status"`
 	IsPrimary       bool         `json:"is_primary"`
 	IsBackup        bool         `json:"is_backup"`
@@ -173,8 +212,9 @@ type FailoverPolicy struct {
 	RecoveryThreshold   int     `json:"recovery_threshold"`
 	CooldownSec         int     `json:"cooldown_sec"`
 	MaxLatencyMs        float64 `json:"max_latency_ms"`
-	MaxPacketLossPct    float64 `json:"max_packet_loss_percent"`
-	AutoSwitchCloudflare bool   `json:"auto_switch_cloudflare"`
+	MaxPacketLossPct     float64 `json:"max_packet_loss_percent"`
+	AutoSwitchCloudflare bool    `json:"auto_switch_cloudflare"`
+	MeshRotationEnabled  bool    `json:"mesh_rotation_enabled"` // Optional Iran<->Foreign rotating failover (default OFF)
 }
 
 // RecoveryPolicy configures self-healing and circuit breaker safety.
@@ -217,7 +257,11 @@ type DNSRecord struct {
 	PreviousProxied  bool      `json:"previous_proxied"`
 	PrimaryServerID  string    `json:"primary_server_id,omitempty"`
 	FallbackOrder    []string  `json:"fallback_order,omitempty"`
+	ActiveServerID   string    `json:"active_server_id,omitempty"`
+	PreferredTunnel  string    `json:"preferred_tunnel,omitempty"`
+	PreservePorts    bool      `json:"preserve_ports"`
 	AutoFailover     bool      `json:"auto_failover"`
+	AutoFailback     bool      `json:"auto_failback"`
 	LastSwitchAt     time.Time `json:"last_switch_at,omitempty"`
 	LastSwitchReason string    `json:"last_switch_reason,omitempty"`
 	Simulated        bool      `json:"simulated"`
@@ -321,6 +365,67 @@ type Settings struct {
 	RateLimitPerMin  int            `json:"rate_limit_per_min"`
 	Failover         FailoverPolicy `json:"failover"`
 	Recovery         RecoveryPolicy `json:"recovery"`
+}
+
+// TrafficSplitRule binds a user group, subnet, or weight share to a specific tunnel path.
+type TrafficSplitRule struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Match    string `json:"match"`     // CIDR, user group label, or "all"
+	TunnelID string `json:"tunnel_id"` // Target tunnel ID
+	Weight   int    `json:"weight"`    // 1..100
+	Enabled  bool   `json:"enabled"`
+}
+
+// TrafficSplitConfig enables optional multi-tunnel traffic separation with stable flow affinity.
+// MUST remain disabled by default.
+type TrafficSplitConfig struct {
+	Enabled         bool               `json:"enabled"`
+	AffinityMode    string             `json:"affinity_mode"` // flow_hash | subnet | group
+	AutoExcludeDown bool               `json:"auto_exclude_down"`
+	Rules           []TrafficSplitRule `json:"rules,omitempty"`
+	ActiveShares    map[string]float64 `json:"active_shares,omitempty"`
+}
+
+// TrafficRecord stores measured payload, tunnel raw bytes, and optional datacenter billed traffic
+// for a server so encapsulation overhead and inflated datacenter billing multipliers are visible.
+type TrafficRecord struct {
+	ID                 string    `json:"id"`
+	ServerID           string    `json:"server_id"`
+	ServerName         string    `json:"server_name,omitempty"`
+	Location           string    `json:"location,omitempty"`
+	RealPayloadGB      float64   `json:"real_payload_gb"`
+	TunnelRawGB        float64   `json:"tunnel_raw_gb"`
+	DatacenterBilledGB float64   `json:"datacenter_billed_gb"`
+	Notes              string    `json:"notes,omitempty"`
+	RecordedAt         time.Time `json:"recorded_at"`
+}
+
+// TrafficAuditItem is the computed comparison row returned by /api/v1/traffic/audit.
+type TrafficAuditItem struct {
+	ServerID           string  `json:"server_id"`
+	ServerName         string  `json:"server_name"`
+	IP                 string  `json:"ip"`
+	Location           string  `json:"location"`
+	RealPayloadGB      float64 `json:"real_payload_gb"`
+	TunnelRawGB        float64 `json:"tunnel_raw_gb"`
+	OverheadGB         float64 `json:"overhead_gb"`
+	OverheadPct        float64 `json:"overhead_pct"`
+	DatacenterBilledGB float64 `json:"datacenter_billed_gb"`
+	BillingMultiplier  float64 `json:"billing_multiplier"`
+	RatioAnomaly       bool    `json:"ratio_anomaly"`
+	Notes              string  `json:"notes,omitempty"`
+}
+
+// TrafficAuditSummary aggregates cluster-wide real payload, tunnel overhead, and anomaly count.
+type TrafficAuditSummary struct {
+	Items               []TrafficAuditItem `json:"items"`
+	TotalRealPayloadGB  float64            `json:"total_real_payload_gb"`
+	TotalTunnelRawGB    float64            `json:"total_tunnel_raw_gb"`
+	TotalOverheadGB     float64            `json:"total_overhead_gb"`
+	TotalOverheadPct    float64            `json:"total_overhead_pct"`
+	TotalBilledGB       float64            `json:"total_billed_gb"`
+	AnomalyCount        int                `json:"anomaly_count"`
 }
 
 // TopologyGraph represents dynamic network topology for visualization.

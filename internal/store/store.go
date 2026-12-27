@@ -26,6 +26,8 @@ type SnapshotState struct {
 	Events             []models.Event                       `json:"events"`
 	AuditLogs          []models.AuditLog                    `json:"audit_logs"`
 	LoadBalancer       models.LoadBalancerConfig            `json:"load_balancer"`
+	TrafficSplit       models.TrafficSplitConfig            `json:"traffic_split"`
+	TrafficRecords     []models.TrafficRecord               `json:"traffic_records,omitempty"`
 	Settings           models.Settings                      `json:"settings"`
 }
 
@@ -93,6 +95,13 @@ func NewStore(dataDir string) (*Store, error) {
 			Events:             []models.Event{},
 			AuditLogs:          []models.AuditLog{},
 			LoadBalancer:       DefaultLBConfig(),
+			TrafficSplit: models.TrafficSplitConfig{
+				Enabled:         false, // Optional traffic separation strictly OFF by default
+				AffinityMode:    "flow_hash",
+				AutoExcludeDown: true,
+				Rules:           []models.TrafficSplitRule{},
+				ActiveShares:    make(map[string]float64),
+			},
 			Settings:           DefaultSettings(),
 		},
 	}
@@ -237,6 +246,13 @@ func (s *Store) ListTunnels() []*models.Tunnel {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+func (s *Store) DeleteTunnel(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.state.Tunnels, id)
+	return s.saveLocked()
 }
 
 // --- Cloudflare ---
@@ -505,6 +521,53 @@ func (s *Store) SaveLBConfig(cfg models.LoadBalancerConfig) error {
 	cfg.UpdatedAt = time.Now().UTC()
 	s.state.LoadBalancer = cfg
 	return s.saveLocked()
+}
+
+func (s *Store) GetTrafficSplit() models.TrafficSplitConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	cfg := s.state.TrafficSplit
+	if cfg.AffinityMode == "" {
+		cfg.AffinityMode = "flow_hash"
+	}
+	if cfg.ActiveShares == nil {
+		cfg.ActiveShares = make(map[string]float64)
+	}
+	if cfg.Rules == nil {
+		cfg.Rules = []models.TrafficSplitRule{}
+	}
+	return cfg
+}
+
+func (s *Store) SaveTrafficSplit(cfg models.TrafficSplitConfig) error {
+	if cfg.AffinityMode == "" {
+		cfg.AffinityMode = "flow_hash"
+	}
+	if cfg.ActiveShares == nil {
+		cfg.ActiveShares = make(map[string]float64)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.TrafficSplit = cfg
+	return s.saveLocked()
+}
+
+func (s *Store) AppendTrafficRecord(r models.TrafficRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.TrafficRecords = append([]models.TrafficRecord{r}, s.state.TrafficRecords...)
+	if len(s.state.TrafficRecords) > 500 {
+		s.state.TrafficRecords = s.state.TrafficRecords[:500]
+	}
+	return s.saveLocked()
+}
+
+func (s *Store) ListTrafficRecords() []models.TrafficRecord {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]models.TrafficRecord, len(s.state.TrafficRecords))
+	copy(out, s.state.TrafficRecords)
+	return out
 }
 
 // --- Agent Commands ---

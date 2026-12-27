@@ -2,9 +2,11 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"sentinel/internal/notify"
 	"sentinel/internal/provider"
 	"sentinel/internal/security"
+	"sentinel/internal/traffic"
 	"sentinel/internal/tunnel"
 )
 
@@ -85,19 +88,36 @@ func (s *Server) registerRoutes(staticDir string) {
 	// Health & Overview
 	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/v1/summary", s.authed(security.RoleViewer, s.handleSummary))
+	s.mux.HandleFunc("POST /api/v1/auth/change-token", s.authed(security.RoleAdmin, s.handleChangeToken))
 
 	// Servers
 	s.mux.HandleFunc("GET /api/v1/servers", s.authed(security.RoleViewer, s.handleListServers))
 	s.mux.HandleFunc("POST /api/v1/servers", s.authed(security.RoleOperator, s.handleAddServer))
+	s.mux.HandleFunc("PUT /api/v1/servers/{id}", s.authed(security.RoleAdmin, s.handleUpdateServer))
+	s.mux.HandleFunc("DELETE /api/v1/servers/{id}", s.authed(security.RoleAdmin, s.handleDeleteServer))
+	s.mux.HandleFunc("POST /api/v1/servers/{id}/sync", s.authed(security.RoleOperator, s.handleSyncServer))
 	s.mux.HandleFunc("POST /api/v1/servers/{id}/simulate-failure", s.authed(security.RoleOperator, s.handleSimulateFailure))
 	s.mux.HandleFunc("POST /api/v1/servers/{id}/recover", s.authed(security.RoleOperator, s.handleRecoverServer))
 
 	// Tunnels & Topology
 	s.mux.HandleFunc("GET /api/v1/tunnels", s.authed(security.RoleViewer, s.handleListTunnels))
 	s.mux.HandleFunc("GET /api/v1/tunnels/recommendations", s.authed(security.RoleViewer, s.handleTunnelRecommendations))
+	s.mux.HandleFunc("POST /api/v1/tunnels/benchmark", s.authed(security.RoleOperator, s.handleBenchmarkTunnels))
+	s.mux.HandleFunc("POST /api/v1/tunnels/generate", s.authed(security.RoleOperator, s.handleGenerateTunnel))
+	s.mux.HandleFunc("POST /api/v1/tunnels/apply-global", s.authed(security.RoleAdmin, s.handleApplyGlobalTunnel))
+	s.mux.HandleFunc("POST /api/v1/tunnels/discover", s.authed(security.RoleOperator, s.handleDiscoverLocalTunnels))
+	s.mux.HandleFunc("GET /api/v1/optimize/status", s.authed(security.RoleViewer, s.handleOptimizeStatus))
+	s.mux.HandleFunc("POST /api/v1/optimize/apply", s.authed(security.RoleAdmin, s.handleOptimizeApply))
+	s.mux.HandleFunc("POST /api/v1/optimize/rollback", s.authed(security.RoleAdmin, s.handleOptimizeRollback))
+	s.mux.HandleFunc("GET /api/v1/traffic-split", s.authed(security.RoleViewer, s.handleGetTrafficSplit))
+	s.mux.HandleFunc("PUT /api/v1/traffic-split", s.authed(security.RoleAdmin, s.handleUpdateTrafficSplit))
+	s.mux.HandleFunc("GET /api/v1/traffic/audit", s.authed(security.RoleViewer, s.handleTrafficAudit))
+	s.mux.HandleFunc("POST /api/v1/traffic/audit", s.authed(security.RoleOperator, s.handleAddTrafficRecord))
 	s.mux.HandleFunc("POST /api/v1/tunnels", s.authed(security.RoleOperator, s.handleAddTunnel))
 	s.mux.HandleFunc("POST /api/v1/tunnels/{id}/heal", s.authed(security.RoleOperator, s.handleHealTunnel))
 	s.mux.HandleFunc("POST /api/v1/tunnels/{id}/activate", s.authed(security.RoleOperator, s.handleActivateTunnel))
+	s.mux.HandleFunc("POST /api/v1/tunnels/{id}/toggle", s.authed(security.RoleAdmin, s.handleToggleTunnel))
+	s.mux.HandleFunc("DELETE /api/v1/tunnels/{id}", s.authed(security.RoleAdmin, s.handleDeleteTunnel))
 	s.mux.HandleFunc("GET /api/v1/topology", s.authed(security.RoleViewer, s.handleTopology))
 
 	// Optional 3X-UI / Sanaei Xray Inbound Traffic Integration (DEFAULT OFF)
@@ -128,6 +148,7 @@ func (s *Server) registerRoutes(staticDir string) {
 	// Notifications (Telegram / Webhook)
 	s.mux.HandleFunc("GET /api/v1/notifications", s.authed(security.RoleViewer, s.handleGetNotifications))
 	s.mux.HandleFunc("PUT /api/v1/notifications", s.authed(security.RoleAdmin, s.handleUpdateNotifications))
+	s.mux.HandleFunc("POST /api/v1/notifications/test-report", s.authed(security.RoleAdmin, s.handleSendTestReport))
 
 	// Provider OOB Power Recovery (Optional, DEFAULT OFF)
 	s.mux.HandleFunc("GET /api/v1/provider", s.authed(security.RoleViewer, s.handleGetProvider))
@@ -216,18 +237,46 @@ func (s *Server) handleSummary(w http.ResponseWriter, _ *http.Request, _ securit
 	writeJSON(w, http.StatusOK, s.engine.Summary())
 }
 
+func (s *Server) handleChangeToken(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	var in struct {
+		CurrentToken string `json:"current_token"`
+		NewToken     string `json:"new_token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if err := s.engine.Auth.RotateAdminToken(in.CurrentToken, in.NewToken); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	tokPath := filepath.Join(s.engine.Cfg.DataDir, ".admin.token")
+	_ = os.WriteFile(tokPath, []byte(strings.TrimSpace(in.NewToken)), 0o600)
+	s.engine.RecordAudit(p.Name, string(p.Role), "admin_token_rotate", "panel", "ok", "token rotated", r.RemoteAddr)
+	s.engine.RecordEvent(models.Event{
+		Type: "security_token_rotated", Severity: "warning",
+		Message: "توکن/رمز ورود پنل با موفقیت تغییر یافت",
+		Actor:   p.Name,
+	})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "rotated"})
+}
+
 func (s *Server) handleListServers(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
 	writeJSON(w, http.StatusOK, s.engine.Store.ListServers())
 }
 
 func (s *Server) handleAddServer(w http.ResponseWriter, r *http.Request, p security.Principal) {
 	var in struct {
-		Name    string            `json:"name"`
-		IP      string            `json:"ip"`
-		SSHPort int               `json:"ssh_port"`
-		Role    models.ServerRole `json:"role"`
-		Region  string            `json:"region"`
-		HasOOB  bool              `json:"has_oob"`
+		Name       string            `json:"name"`
+		IP         string            `json:"ip"`
+		SSHPort    int               `json:"ssh_port"`
+		Role       models.ServerRole `json:"role"`
+		Location   string            `json:"location"` // iran | foreign
+		Region           string            `json:"region"`
+		TunnelType       models.TunnelType `json:"tunnel_type"`
+		AutoHealDisabled bool              `json:"auto_heal_disabled"`
+		AuthSecret       string            `json:"auth_secret"`
+		HasOOB     bool              `json:"has_oob"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -237,29 +286,191 @@ func (s *Server) handleAddServer(w http.ResponseWriter, r *http.Request, p secur
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name and ip are required"})
 		return
 	}
-	if in.SSHPort <= 0 {
+	if net.ParseIP(strings.TrimSpace(in.IP)) == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid IP address"})
+		return
+	}
+	if in.SSHPort <= 0 || in.SSHPort > 65535 {
 		in.SSHPort = 22
 	}
+	loc := strings.ToLower(strings.TrimSpace(in.Location))
+	if loc != "iran" && loc != "foreign" {
+		if strings.Contains(strings.ToLower(in.Region), "iran") {
+			loc = "iran"
+		} else {
+			loc = "foreign"
+		}
+	}
+	region := strings.TrimSpace(in.Region)
+	if region == "" {
+		region = bootstrap.RegionLabel(loc)
+	}
 	if in.Role == "" {
-		in.Role = models.RoleStandby
+		if loc == "iran" {
+			in.Role = models.RolePrimary
+		} else {
+			in.Role = models.RoleTransit
+		}
+	}
+	var encSecret string
+	hasSecret := false
+	if strings.TrimSpace(in.AuthSecret) != "" {
+		var err error
+		encSecret, err = s.engine.Encrypt.EncryptString(in.AuthSecret)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to encrypt server secret"})
+			return
+		}
+		hasSecret = true
+		in.AuthSecret = ""
 	}
 	now := time.Now().UTC()
 	srv := &models.Server{
-		ID: security.NewID("srv"), Name: in.Name, IP: in.IP, SSHPort: in.SSHPort,
-		Role: in.Role, Status: models.StatusUnknown, Region: in.Region, HasOOB: in.HasOOB,
+		ID: security.NewID("srv"), Name: strings.TrimSpace(in.Name), IP: strings.TrimSpace(in.IP), SSHPort: in.SSHPort,
+		Role: in.Role, Status: models.StatusUnknown, Location: loc, Region: region,
+		TunnelType: in.TunnelType, AutoHealDisabled: in.AutoHealDisabled, AuthSecretEnc: encSecret, HasSecret: hasSecret, HasOOB: in.HasOOB,
 		CreatedAt: now, UpdatedAt: now, LastStateChange: now,
 	}
 	if err := s.engine.Store.UpsertServer(srv); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	s.engine.RecordAudit(p.Name, string(p.Role), "server_add", srv.ID, "ok", srv.Name, r.RemoteAddr)
+	s.engine.RecordAudit(p.Name, string(p.Role), "server_add", srv.ID, "ok", srv.Name+" ("+region+")", r.RemoteAddr)
 	s.engine.RecordEvent(models.Event{
 		Type: "server_added", Severity: "info", ServerID: srv.ID,
-		Message: "سرور جدید ثبت شد: " + srv.Name, Actor: p.Name,
+		Message: "سرور جدید ثبت شد: " + srv.Name + " (" + region + ")", Actor: p.Name,
 	})
 	s.engine.BroadcastState()
 	writeJSON(w, http.StatusCreated, srv)
+}
+
+func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	id := r.PathValue("id")
+	srv, ok := s.engine.Store.GetServer(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "server not found"})
+		return
+	}
+	var in struct {
+		Name       string            `json:"name"`
+		IP         string            `json:"ip"`
+		SSHPort    int               `json:"ssh_port"`
+		Role       models.ServerRole `json:"role"`
+		Location         string            `json:"location"`
+		TunnelType       models.TunnelType `json:"tunnel_type"`
+		AutoHealDisabled *bool             `json:"auto_heal_disabled"`
+		AuthSecret       string            `json:"auth_secret"`
+		HasOOB     *bool             `json:"has_oob"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	// Pre-change backup before editing server configuration
+	snap, _ := json.Marshal(srv)
+	_, _ = s.engine.Backup.CreateSnapshot(srv.ID, "server_edit", "pre-edit "+srv.Name, snap)
+
+	if strings.TrimSpace(in.Name) != "" {
+		srv.Name = strings.TrimSpace(in.Name)
+	}
+	if strings.TrimSpace(in.IP) != "" {
+		if net.ParseIP(strings.TrimSpace(in.IP)) == nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid IP address"})
+			return
+		}
+		srv.IP = strings.TrimSpace(in.IP)
+	}
+	if in.SSHPort > 0 && in.SSHPort <= 65535 {
+		srv.SSHPort = in.SSHPort
+	}
+	if in.Role != "" {
+		srv.Role = in.Role
+	}
+	if in.Location == "iran" || in.Location == "foreign" {
+		srv.Location = in.Location
+		srv.Region = bootstrap.RegionLabel(in.Location)
+	}
+	if in.TunnelType != "" {
+		srv.TunnelType = in.TunnelType
+	}
+	if in.AutoHealDisabled != nil {
+		srv.AutoHealDisabled = *in.AutoHealDisabled
+	}
+	if in.HasOOB != nil {
+		srv.HasOOB = *in.HasOOB
+	}
+	if strings.TrimSpace(in.AuthSecret) != "" {
+		enc, err := s.engine.Encrypt.EncryptString(in.AuthSecret)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to encrypt server secret"})
+			return
+		}
+		srv.AuthSecretEnc = enc
+		srv.HasSecret = true
+	}
+	srv.UpdatedAt = time.Now().UTC()
+	if err := s.engine.Store.UpsertServer(srv); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "server_update", srv.ID, "ok", srv.Name, r.RemoteAddr)
+	s.engine.RecordEvent(models.Event{
+		Type: "server_updated", Severity: "info", ServerID: srv.ID,
+		Message: "مشخصات سرور به‌روزرسانی شد: " + srv.Name, Actor: p.Name,
+	})
+	s.engine.BroadcastState()
+	writeJSON(w, http.StatusOK, srv)
+}
+
+func (s *Server) handleDeleteServer(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	id := r.PathValue("id")
+	srv, ok := s.engine.Store.GetServer(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "server not found"})
+		return
+	}
+	snap, _ := json.Marshal(srv)
+	bkp, err := s.engine.Backup.CreateSnapshot(srv.ID, "server_delete", "pre-delete "+srv.Name, snap)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "abort: pre-delete backup failed"})
+		return
+	}
+	if err := s.engine.Store.DeleteServer(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "server_delete", id, "ok", srv.Name, r.RemoteAddr)
+	s.engine.RecordEvent(models.Event{
+		Type: "server_deleted", Severity: "warning", ServerID: id,
+		Message: "سرور حذف شد: " + srv.Name + " (بکاپ: " + bkp.ID + ")", Actor: p.Name,
+	})
+	s.engine.BroadcastState()
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "backup_id": bkp.ID})
+}
+
+func (s *Server) handleSyncServer(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	id := r.PathValue("id")
+	srv, ok := s.engine.Store.GetServer(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "server not found"})
+		return
+	}
+	now := time.Now().UTC()
+	for _, action := range []string{"discover", "verify_health"} {
+		_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
+			ID: security.NewID("cmd"), ServerID: srv.ID, Action: action,
+			Params: map[string]string{"tunnel_type": string(srv.TunnelType)},
+			Status: "pending", CreatedAt: now, UpdatedAt: now,
+		})
+	}
+	s.engine.EvaluateCluster(r.Context())
+	s.engine.RecordAudit(p.Name, string(p.Role), "server_sync", srv.ID, "ok", srv.Name, r.RemoteAddr)
+	s.engine.RecordEvent(models.Event{
+		Type: "server_synced", Severity: "info", ServerID: srv.ID,
+		Message: "درخواست سینک و بررسی سلامت برای سرور ثبت شد: " + srv.Name, Actor: p.Name,
+	})
+	s.engine.BroadcastState()
+	writeJSON(w, http.StatusOK, map[string]any{"status": "synced", "server_id": srv.ID})
 }
 
 func (s *Server) handleSimulateFailure(w http.ResponseWriter, r *http.Request, p security.Principal) {
@@ -333,6 +544,10 @@ func (s *Server) handleAddTunnel(w http.ResponseWriter, r *http.Request, p secur
 	t.Status = models.TunnelUnknown // Never assume functional just from creation
 	t.LastVerified = time.Now().UTC()
 	t.AutoHealEnabled = true
+	if err := tunnel.ValidateConcurrentTunnel(&t, s.engine.Store.ListTunnels()); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
 	if err := s.engine.Store.UpsertTunnel(&t); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -420,6 +635,493 @@ func (s *Server) handleActivateTunnel(w http.ResponseWriter, r *http.Request, p 
 	s.engine.BroadcastState()
 	updated, _ := s.engine.Store.GetTunnel(id)
 	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleToggleTunnel(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	id := r.PathValue("id")
+	t, ok := s.engine.Store.GetTunnel(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "tunnel not found"})
+		return
+	}
+	var in struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	snap, _ := json.Marshal(t)
+	_, _ = s.engine.Backup.CreateSnapshot(t.SourceServerID, "tunnel_toggle", "pre-toggle "+t.Name, snap)
+	t.Disabled = in.Disabled
+	if in.Disabled {
+		t.IsPrimary = false
+		t.IsBackup = true
+	}
+	_ = s.engine.Store.UpsertTunnel(t)
+	action := "restored"
+	if in.Disabled {
+		action = "paused"
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_"+action, t.ID, "ok", t.Name, r.RemoteAddr)
+	s.engine.RecordEvent(models.Event{
+		Type: "tunnel_" + action, Severity: "info", TunnelID: t.ID, ServerID: t.SourceServerID,
+		Message: "تانل " + t.Name + " → " + action, Actor: p.Name,
+	})
+	s.engine.BroadcastState()
+	writeJSON(w, http.StatusOK, t)
+}
+
+func (s *Server) handleDeleteTunnel(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	id := r.PathValue("id")
+	t, ok := s.engine.Store.GetTunnel(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "tunnel not found"})
+		return
+	}
+	// Mandatory pre-delete encrypted backup so accidental deletion is recoverable.
+	snap, _ := json.Marshal(t)
+	bkp, err := s.engine.Backup.CreateSnapshot(t.SourceServerID, "tunnel_delete", "pre-delete "+t.Name, snap)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "abort: pre-delete backup failed"})
+		return
+	}
+	if err := s.engine.Store.DeleteTunnel(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_delete", id, "ok", t.Name, r.RemoteAddr)
+	s.engine.RecordEvent(models.Event{
+		Type: "tunnel_deleted", Severity: "warning", TunnelID: id, ServerID: t.SourceServerID,
+		Message: "تانل حذف شد: " + t.Name + " (بکاپ: " + bkp.ID + ")", Actor: p.Name,
+	})
+	s.engine.BroadcastState()
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "backup_id": bkp.ID})
+}
+
+func (s *Server) handleBenchmarkTunnels(w http.ResponseWriter, _ *http.Request, p security.Principal) {
+	tuns := s.engine.Store.ListTunnels()
+	now := time.Now().UTC()
+	for _, t := range tuns {
+		// Recompute real quality score without faking health for down/unknown tunnels.
+		t.Score = tunnel.ScorePath(t)
+		t.LastVerified = now
+		_ = s.engine.Store.UpsertTunnel(t)
+	}
+	for i := 0; i < len(tuns); i++ {
+		for j := i + 1; j < len(tuns); j++ {
+			if tuns[j].Score > tuns[i].Score {
+				tuns[i], tuns[j] = tuns[j], tuns[i]
+			}
+		}
+	}
+	bestID := ""
+	for _, t := range tuns {
+		if t.Status == models.TunnelHealthy {
+			bestID = t.ID
+			break
+		}
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_benchmark", "all", "ok", "scored all tunnels", "")
+	s.engine.BroadcastState()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tested_at": now,
+		"best_id":   bestID,
+		"results":   tuns,
+	})
+}
+
+func (s *Server) handleGenerateTunnel(w http.ResponseWriter, r *http.Request, _ security.Principal) {
+	var in struct {
+		TunnelType models.TunnelType `json:"tunnel_type"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	tType := in.TunnelType
+	if tType == "" || tType == "auto" {
+		tType = models.TunnelBackhaulRev
+		// Prefer highest-scoring healthy existing tunnel protocol when "auto" is selected
+		bestScore := -1.0
+		for _, t := range s.engine.Store.ListTunnels() {
+			if t.Status == models.TunnelHealthy {
+				if sc := tunnel.ScorePath(t); sc > bestScore {
+					bestScore = sc
+					tType = t.Type
+				}
+			}
+		}
+	}
+
+	// Pick REAL registered source/target servers (preferring primary -> transit)
+	servers := s.engine.Store.ListServers()
+	var srcIP, dstIP, srcID, dstID string
+	for _, srv := range servers {
+		if srv.Role == models.RolePrimary && srcIP == "" {
+			srcIP, srcID = srv.IP, srv.ID
+		} else if srv.Role == models.RoleTransit && dstIP == "" {
+			dstIP, dstID = srv.IP, srv.ID
+		}
+	}
+	if srcIP == "" && len(servers) > 0 {
+		srcIP, srcID = servers[0].IP, servers[0].ID
+	}
+	if dstIP == "" && len(servers) > 1 {
+		dstIP, dstID = servers[1].IP, servers[1].ID
+	}
+	if srcIP == "" {
+		srcIP = "127.0.0.1"
+	}
+	if dstIP == "" {
+		dstIP = "127.0.0.1"
+	}
+
+	// Avoid colliding with existing /30 subnets and interface names
+	existing := s.engine.Store.ListTunnels()
+	usedSubnets := make(map[string]bool)
+	usedIfaces := make(map[string]bool)
+	for _, t := range existing {
+		usedIfaces[t.InterfaceName] = true
+		for _, dep := range t.RoutingDeps {
+			usedSubnets[dep] = true
+		}
+		if strings.Contains(t.LocalEndpoint, "10.237.") {
+			usedSubnets["10.237.44.0/30"] = true
+		}
+	}
+	octet := 48
+	subnet := fmt.Sprintf("10.238.%d.0/30", octet)
+	for usedSubnets[subnet] && octet < 250 {
+		octet += 4
+		subnet = fmt.Sprintf("10.238.%d.0/30", octet)
+	}
+	localPriv := fmt.Sprintf("10.238.%d.1", octet)
+	remotePriv := fmt.Sprintf("10.238.%d.2", octet)
+
+	prefix := map[models.TunnelType]string{
+		models.TunnelWireGuard:       "wg",
+		models.TunnelWireGuardGaming: "wgg",
+		models.TunnelLocalIP:         "mesh",
+		models.TunnelIPX:             "ipx",
+		models.TunnelStealthTLS:      "stls",
+		models.TunnelBackhaulRev:     "bh-rev",
+		models.TunnelBackhaulTCPMux:  "bh-tcpmux",
+		models.TunnelBackhaulWS:      "bh-ws",
+		models.TunnelBackhaulWSS:     "bh-wss",
+		models.TunnelBackhaulWSMux:   "bh-wsmux",
+		models.TunnelBackhaulWSSMux:  "bh-wssmux",
+		models.TunnelBackhaulXWsMux:  "bh-xwsmux",
+		models.TunnelBackhaulAnyTLS:  "bh-anytls",
+		models.TunnelBackhaulTUN:     "bh-tun",
+		models.TunnelIPXICMP:         "ipx-icmp",
+		models.TunnelIPXBIP:          "ipx-bip",
+		models.TunnelPengu:           "pengu",
+		models.TunnelPenguTCP:        "pengu-tcp",
+		models.TunnelPenguUDP:        "pengu-udp",
+		models.TunnelPenguWS:         "pengu-ws",
+		models.TunnelPenguWSS:        "pengu-wss",
+		models.TunnelPenguQUIC:       "pengu-quic",
+		models.TunnelPenguMux:        "pengu-mux",
+		models.TunnelPenguReality:    "pengu-reality",
+		models.TunnelRatholeRev:      "rh-rev",
+		models.TunnelGostRev:         "gost-rev",
+		models.TunnelXrayRev:         "xray-rev",
+		models.TunnelGRE:             "gre",
+		models.TunnelVXLAN:           "vxlan",
+		models.TunnelHysteria:        "hy",
+		models.TunnelTUIC:            "tuic",
+		models.TunnelShadowTLS:       "shadowtls",
+		models.TunnelPaqet:           "paqet",
+	}[tType]
+	if prefix == "" {
+		prefix = "tun"
+	}
+	ifaceNum := 1
+	iface := fmt.Sprintf("%s%d", prefix, ifaceNum)
+	for usedIfaces[iface] && ifaceNum < 99 {
+		ifaceNum++
+		iface = fmt.Sprintf("%s%d", prefix, ifaceNum)
+	}
+
+	portMap := map[models.TunnelType]int{
+		models.TunnelWireGuard:       51820,
+		models.TunnelWireGuardGaming: 51822,
+		models.TunnelStealthTLS:      443,
+		models.TunnelBackhaulRev:     3080,
+		models.TunnelBackhaulTCPMux:  3081,
+		models.TunnelBackhaulWS:      8081,
+		models.TunnelBackhaulWSS:     8444,
+		models.TunnelBackhaulWSMux:   8082,
+		models.TunnelBackhaulWSSMux:  8445,
+		models.TunnelBackhaulXWsMux:  8447,
+		models.TunnelBackhaulAnyTLS:  8452,
+		models.TunnelBackhaulTUN:     3090,
+		models.TunnelPengu:           8453,
+		models.TunnelPenguTCP:        8454,
+		models.TunnelPenguUDP:        8455,
+		models.TunnelPenguWS:         8456,
+		models.TunnelPenguWSS:        8457,
+		models.TunnelPenguQUIC:       8458,
+		models.TunnelPenguMux:        8459,
+		models.TunnelPenguReality:    8460,
+		models.TunnelRatholeRev:      2333,
+		models.TunnelGostRev:         8446,
+		models.TunnelXrayRev:         9877,
+		models.TunnelVXLAN:           4789,
+		models.TunnelHysteria:        8448,
+		models.TunnelTUIC:            8449,
+		models.TunnelShadowTLS:       8450,
+		models.TunnelPaqet:           8451,
+	}
+	localEP := fmt.Sprintf("%s (%s)", srcIP, localPriv)
+	remoteEP := fmt.Sprintf("%s (%s)", dstIP, remotePriv)
+	if port, ok := portMap[tType]; ok {
+		localEP = fmt.Sprintf("%s:%d", srcIP, port)
+		remoteEP = fmt.Sprintf("%s:%d", dstIP, port)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tunnel_type":      tType,
+		"source_server_id": srcID,
+		"target_server_id": dstID,
+		"local_endpoint":   localEP,
+		"remote_endpoint":  remoteEP,
+		"interface_name":   iface,
+		"routing_deps":     []string{subnet},
+		"name":             fmt.Sprintf("%s (%s)", strings.ToUpper(string(tType)), iface),
+	})
+}
+
+func (s *Server) handleApplyGlobalTunnel(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	var in struct {
+		TunnelID       string            `json:"tunnel_id"`
+		TunnelType     models.TunnelType `json:"tunnel_type"`
+		LocalEndpoint  string            `json:"local_endpoint"`
+		RemoteEndpoint string            `json:"remote_endpoint"`
+		InterfaceName  string            `json:"interface_name"`
+		Ports          string            `json:"ports"`
+		RoutingDeps    []string          `json:"routing_deps"`
+		DryRun         bool              `json:"dry_run"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if in.TunnelID == "" && in.TunnelType == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tunnel_id or tunnel_type is required"})
+		return
+	}
+
+	if in.TunnelID == "" && in.TunnelType == "auto" {
+		var best *models.Tunnel
+		bestScore := -1.0
+		for _, t := range s.engine.Store.ListTunnels() {
+			if t.Status == models.TunnelHealthy {
+				if sc := tunnel.ScorePath(t); sc > bestScore {
+					bestScore = sc
+					best = t
+				}
+			}
+		}
+		if best != nil {
+			in.TunnelID = best.ID
+			in.TunnelType = best.Type
+		}
+	}
+
+	selectedType := in.TunnelType
+	var selectedTunnel *models.Tunnel
+	if in.TunnelID != "" {
+		t, ok := s.engine.Store.GetTunnel(in.TunnelID)
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "tunnel not found"})
+			return
+		}
+		if t.Status == models.TunnelDown {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cannot set a down tunnel as global primary"})
+			return
+		}
+		selectedType = t.Type
+		selectedTunnel = t
+	}
+
+	tuns := s.engine.Store.ListTunnels()
+	servers := s.engine.Store.ListServers()
+
+	// Step 1: Real pre-flight ICMP + TCP + CIDR diagnostics — never modifies live state
+	if in.DryRun {
+		localEP := strings.TrimSpace(in.LocalEndpoint)
+		remoteEP := strings.TrimSpace(in.RemoteEndpoint)
+		ifaceName := strings.TrimSpace(in.InterfaceName)
+		portsRaw := strings.TrimSpace(in.Ports)
+		routes := in.RoutingDeps
+		if selectedTunnel != nil {
+			if localEP == "" {
+				localEP = selectedTunnel.LocalEndpoint
+			}
+			if remoteEP == "" {
+				remoteEP = selectedTunnel.RemoteEndpoint
+			}
+			if ifaceName == "" {
+				ifaceName = selectedTunnel.InterfaceName
+			}
+			if portsRaw == "" {
+				portsRaw = selectedTunnel.Ports
+			}
+			if len(routes) == 0 {
+				routes = selectedTunnel.RoutingDeps
+			}
+		}
+		rep := runRealPreflight(r.Context(), localEP, remoteEP, ifaceName, portsRaw, routes)
+		testStatus := "test_ok"
+		for _, c := range rep.Checks {
+			if c.Status == "fail" {
+				testStatus = "test_failed"
+				break
+			}
+		}
+		preview := map[string]any{
+			"status":          testStatus,
+			"dry_run":         true,
+			"tunnel_id":       in.TunnelID,
+			"tunnel_type":     selectedType,
+			"local_endpoint":  localEP,
+			"remote_endpoint": remoteEP,
+			"interface_name":  ifaceName,
+			"ports":           portsRaw,
+			"routing_deps":    routes,
+			"servers_count":   len(servers),
+			"report":          rep,
+			"message":         "گزارش تست واقعی آماده است — مقادیر و وضعیت شبکه در جدول زیر نمایش داده شده‌اند.",
+		}
+		writeJSON(w, http.StatusOK, preview)
+		return
+	}
+
+	// Step 2: Mandatory pre-change encrypted backup before global tunnel switch.
+	snap, _ := json.Marshal(map[string]any{
+		"tunnels":   tuns,
+		"servers":   servers,
+		"requested": in,
+		"taken_at":  time.Now().UTC(),
+	})
+	bkp, err := s.engine.Backup.CreateSnapshot("global", "global_tunnel_switch", "pre-global-switch snapshot", snap)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "abort: pre-change backup failed"})
+		return
+	}
+
+	updatedCount := 0
+	matchedPrimary := false
+	for _, t := range tuns {
+		shouldPrimary := (in.TunnelID != "" && t.ID == in.TunnelID) || (in.TunnelID == "" && t.Type == selectedType && t.Status != models.TunnelDown)
+		if shouldPrimary {
+			matchedPrimary = true
+		}
+		changed := false
+		if t.IsPrimary != shouldPrimary || t.IsBackup != !shouldPrimary {
+			t.IsPrimary = shouldPrimary
+			t.IsBackup = !shouldPrimary
+			// Never delete previous tunnels — pause them temporarily so they can be restored anytime.
+			if shouldPrimary {
+				t.Disabled = false
+			} else {
+				t.Disabled = true
+			}
+			changed = true
+		}
+		if in.TunnelID != "" && t.ID == in.TunnelID {
+			if v := strings.TrimSpace(in.LocalEndpoint); v != "" {
+				t.LocalEndpoint = v
+				changed = true
+			}
+			if v := strings.TrimSpace(in.RemoteEndpoint); v != "" {
+				t.RemoteEndpoint = v
+				changed = true
+			}
+			if v := strings.TrimSpace(in.InterfaceName); v != "" {
+				t.InterfaceName = v
+				changed = true
+			}
+			if v := strings.TrimSpace(in.Ports); v != "" {
+				t.Ports = v
+				changed = true
+			}
+			if len(in.RoutingDeps) > 0 {
+				t.RoutingDeps = in.RoutingDeps
+				changed = true
+			}
+		}
+		if changed {
+			_ = s.engine.Store.UpsertTunnel(t)
+			updatedCount++
+		}
+	}
+
+	// If no matching tunnel exists for the chosen protocol, create a real persisted entry (status=unknown until verified)
+	if !matchedPrimary && in.TunnelID == "" && len(servers) >= 2 && strings.TrimSpace(in.InterfaceName) != "" {
+		newTun := &models.Tunnel{
+			ID:              security.NewID("tun"),
+			Name:            fmt.Sprintf("%s (%s)", strings.ToUpper(string(selectedType)), strings.TrimSpace(in.InterfaceName)),
+			Type:            selectedType,
+			SourceServerID:  servers[0].ID,
+			TargetServerID:  servers[1].ID,
+			InterfaceName:   strings.TrimSpace(in.InterfaceName),
+			LocalEndpoint:   strings.TrimSpace(in.LocalEndpoint),
+			RemoteEndpoint:  strings.TrimSpace(in.RemoteEndpoint),
+			Ports:           strings.TrimSpace(in.Ports),
+			RoutingDeps:     in.RoutingDeps,
+			Disabled:        false,
+			Status:          models.TunnelUnknown,
+			IsPrimary:       true,
+			IsBackup:        false,
+			AutoHealEnabled: true,
+			LastVerified:    time.Now().UTC(),
+		}
+		_ = s.engine.Store.UpsertTunnel(newTun)
+		in.TunnelID = newTun.ID
+		updatedCount = 1
+	}
+
+	// Enqueue allowlisted apply_route command for every managed server so agents stay synchronized.
+	now := time.Now().UTC()
+	for _, srv := range servers {
+		cmd := &models.AgentCommand{
+			ID:        security.NewID("cmd"),
+			ServerID:  srv.ID,
+			Action:    "apply_route",
+			Params: map[string]string{
+				"tunnel_type":     string(selectedType),
+				"tunnel_id":       in.TunnelID,
+				"local_endpoint":  strings.TrimSpace(in.LocalEndpoint),
+				"remote_endpoint": strings.TrimSpace(in.RemoteEndpoint),
+				"interface_name":  strings.TrimSpace(in.InterfaceName),
+			},
+			Status:    "pending",
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		_ = s.engine.Store.UpsertCommand(cmd)
+	}
+
+	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_apply_global", string(selectedType), "ok", in.TunnelID, r.RemoteAddr)
+	s.engine.RecordEvent(models.Event{
+		Type:     "global_tunnel_applied",
+		Severity: "warning",
+		Message:  "تانل پیش‌فرض روی همه سرورها تنظیم شد: " + string(selectedType),
+		Details:  "Pre-change backup: " + bkp.ID,
+		Actor:    p.Name,
+	})
+	s.engine.BroadcastState()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":          "applied",
+		"tunnel_type":     selectedType,
+		"tunnel_id":       in.TunnelID,
+		"updated_tunnels": updatedCount,
+		"servers_queued":  len(servers),
+		"backup_id":       bkp.ID,
+	})
 }
 
 func (s *Server) handleGetXUI(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
@@ -900,17 +1602,25 @@ func (s *Server) handleGetNotifications(w http.ResponseWriter, _ *http.Request, 
 
 func (s *Server) handleUpdateNotifications(w http.ResponseWriter, r *http.Request, p security.Principal) {
 	var in struct {
-		Enabled         bool   `json:"enabled"`
-		TelegramEnabled bool   `json:"telegram_enabled"`
-		TelegramChatID  string `json:"telegram_chat_id"`
-		TelegramToken   string `json:"telegram_token"`
-		WebhookEnabled  bool   `json:"webhook_enabled"`
-		WebhookURL      string `json:"webhook_url"`
-		MinSeverity     string `json:"min_severity"`
+		Enabled           bool   `json:"enabled"`
+		TelegramEnabled   bool   `json:"telegram_enabled"`
+		TelegramChatID    string `json:"telegram_chat_id"`
+		TelegramToken     string `json:"telegram_token"`
+		WebhookEnabled    bool   `json:"webhook_enabled"`
+		WebhookURL        string `json:"webhook_url"`
+		MinSeverity       string `json:"min_severity"`
+		AlertOnOutage     bool   `json:"alert_on_outage"`
+		AlertOnRecovery   bool   `json:"alert_on_recovery"`
+		AlertOnSwitch     bool   `json:"alert_on_switch"`
+		SendBackupReport  bool   `json:"send_backup_report"`
+		BackupReportHours int    `json:"backup_report_hours"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
+	}
+	if in.BackupReportHours <= 0 {
+		in.BackupReportHours = 12
 	}
 	cur := s.engine.GetNotifyConfig()
 	cfg := notify.Config{
@@ -923,6 +1633,11 @@ func (s *Server) handleUpdateNotifications(w http.ResponseWriter, r *http.Reques
 		WebhookURLEnc:       cur.WebhookURLEnc,
 		MaskedWebhookURL:    cur.MaskedWebhookURL,
 		MinSeverity:         in.MinSeverity,
+		AlertOnOutage:       in.AlertOnOutage,
+		AlertOnRecovery:     in.AlertOnRecovery,
+		AlertOnSwitch:       in.AlertOnSwitch,
+		SendBackupReport:    in.SendBackupReport,
+		BackupReportHours:   in.BackupReportHours,
 	}
 	if strings.TrimSpace(in.TelegramToken) != "" {
 		enc, err := s.engine.Encrypt.EncryptString(in.TelegramToken)
@@ -945,6 +1660,14 @@ func (s *Server) handleUpdateNotifications(w http.ResponseWriter, r *http.Reques
 	s.engine.SetNotifyConfig(cfg)
 	s.engine.RecordAudit(p.Name, string(p.Role), "notifications_update", "global", "ok", "updated", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) handleSendTestReport(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	if err := s.engine.SendBackupStatusReport(r.Context(), p.Name); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "message": "گزارش و بکاپ رمزنگاری‌شده با موفقیت به تلگرام ارسال شد."})
 }
 
 func (s *Server) handleGetProvider(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
@@ -1206,6 +1929,164 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		"status":   "ok",
 		"commands": s.engine.Store.ClaimPendingCommands(in.ServerID),
 	})
+}
+
+func (s *Server) handleDiscoverLocalTunnels(w http.ResponseWriter, _ *http.Request, p security.Principal) {
+	found, added := s.engine.DiscoverLocalTunnels(p.Name)
+	s.engine.BroadcastState()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":     "ok",
+		"discovered": len(found),
+		"added":      added,
+		"tunnels":    found,
+		"note":       "شناسایی فقط‌خواندنی (read-only) است و هیچ تنظیم قبلی بازنویسی نشد.",
+	})
+}
+
+func (s *Server) handleOptimizeStatus(w http.ResponseWriter, r *http.Request, _ security.Principal) {
+	prof := r.URL.Query().Get("profile")
+	writeJSON(w, http.StatusOK, s.engine.Optimize.Inspect(prof))
+}
+
+func (s *Server) handleOptimizeApply(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	var in struct {
+		Profile string `json:"profile"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON payload"})
+		return
+	}
+	res := s.engine.Optimize.Apply(r.Context(), in.Profile)
+	sev := "info"
+	if !res.Applied {
+		sev = "warning"
+	}
+	s.engine.RecordEvent(models.Event{
+		Type:     "optimize_apply",
+		Severity: sev,
+		Message:  res.Message,
+		Details:  string(res.Profile),
+		Actor:    p.Name,
+	})
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleOptimizeRollback(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	res := s.engine.Optimize.Rollback(r.Context())
+	s.engine.RecordEvent(models.Event{
+		Type:     "optimize_rollback",
+		Severity: "info",
+		Message:  res.Message,
+		Actor:    p.Name,
+	})
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleGetTrafficSplit(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
+	cfg := tunnel.ComputeSplitShares(s.engine.Store.GetTrafficSplit(), s.engine.Store.ListTunnels())
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) handleUpdateTrafficSplit(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	var in models.TrafficSplitConfig
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	switch in.AffinityMode {
+	case "", "flow_hash", "subnet", "group":
+		if in.AffinityMode == "" {
+			in.AffinityMode = "flow_hash"
+		}
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid affinity_mode"})
+		return
+	}
+	for i := range in.Rules {
+		if in.Rules[i].ID == "" {
+			in.Rules[i].ID = security.NewID("spl")
+		}
+		if in.Rules[i].Weight < 1 || in.Rules[i].Weight > 100 {
+			in.Rules[i].Weight = 50
+		}
+	}
+	computed := tunnel.ComputeSplitShares(in, s.engine.Store.ListTunnels())
+	if err := s.engine.Store.SaveTrafficSplit(computed); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	statusTxt := "خاموش"
+	if computed.Enabled {
+		statusTxt = "روشن"
+	}
+	s.engine.RecordEvent(models.Event{
+		Type:     "traffic_split_updated",
+		Severity: "info",
+		Message:  fmt.Sprintf("تفکیک مسیر تانل‌ها %s شد (تعداد قوانین: %d)", statusTxt, len(computed.Rules)),
+		Actor:    p.Name,
+	})
+	s.engine.RecordAudit(p.Name, string(p.Role), "traffic_split_update", "global", "ok", statusTxt, r.RemoteAddr)
+	s.engine.BroadcastState()
+	writeJSON(w, http.StatusOK, computed)
+}
+
+func (s *Server) handleTrafficAudit(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
+	sum := traffic.ComputeAudit(s.engine.Store.ListServers(), s.engine.Store.ListTrafficRecords())
+	writeJSON(w, http.StatusOK, sum)
+}
+
+func (s *Server) handleAddTrafficRecord(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	var in struct {
+		ServerID           string  `json:"server_id"`
+		RealPayloadGB      float64 `json:"real_payload_gb"`
+		TunnelRawGB        float64 `json:"tunnel_raw_gb"`
+		DatacenterBilledGB float64 `json:"datacenter_billed_gb"`
+		Notes              string  `json:"notes"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	srv, ok := s.engine.Store.GetServer(in.ServerID)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "server not found"})
+		return
+	}
+	if in.RealPayloadGB < 0 || in.TunnelRawGB < 0 || in.DatacenterBilledGB < 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "traffic values must be non-negative"})
+		return
+	}
+	rec := models.TrafficRecord{
+		ID:                 security.NewID("trf"),
+		ServerID:           srv.ID,
+		ServerName:         srv.Name,
+		Location:           srv.Location,
+		RealPayloadGB:      in.RealPayloadGB,
+		TunnelRawGB:        in.TunnelRawGB,
+		DatacenterBilledGB: in.DatacenterBilledGB,
+		Notes:              strings.TrimSpace(in.Notes),
+		RecordedAt:         time.Now().UTC(),
+	}
+	if err := s.engine.Store.AppendTrafficRecord(rec); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	sum := traffic.ComputeAudit(s.engine.Store.ListServers(), s.engine.Store.ListTrafficRecords())
+	for _, it := range sum.Items {
+		if it.ServerID == srv.ID && it.RatioAnomaly {
+			s.engine.RecordEvent(models.Event{
+				Type:     "traffic_billing_anomaly",
+				Severity: "warning",
+				ServerID: srv.ID,
+				Message:  fmt.Sprintf("هشدار ضریب ترافیک دیتاسنتر روی %s: ترافیک واقعی %.2fGB / صورت‌حساب %.2fGB (%.2fx)", srv.Name, in.RealPayloadGB, in.DatacenterBilledGB, it.BillingMultiplier),
+				Actor:    p.Name,
+			})
+			break
+		}
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "traffic_audit_add", srv.ID, "ok", rec.ID, r.RemoteAddr)
+	s.engine.BroadcastState()
+	writeJSON(w, http.StatusOK, sum)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

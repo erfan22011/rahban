@@ -28,7 +28,7 @@ func NewEngine() *Engine {
 // within latency and packet-loss thresholds.
 func (e *Engine) EvaluateServerHealth(s *models.Server, policy models.FailoverPolicy) bool {
 	if s.Metrics.RecordedAt.IsZero() {
-		return s.Status == models.StatusHealthy || s.Status == models.StatusStandby
+		return s.Status == models.StatusHealthy || s.Status == models.StatusStandby || s.Status == models.StatusUnknown
 	}
 	if !s.Metrics.ServiceHealthy {
 		return false

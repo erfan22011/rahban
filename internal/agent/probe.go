@@ -64,7 +64,7 @@ func ExecuteAllowlistedCommand(ctx context.Context, cmd models.AgentCommand) (st
 			return string(out), err
 		}
 		return "restarted " + svc, nil
-	case "discover", "apply_route":
+	case "discover", "apply_route", "restore_conflicts":
 		return "acknowledged: " + cmd.Action, nil
 	default:
 		return "rejected: action not in allowlist", nil

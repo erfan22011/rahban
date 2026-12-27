@@ -2,7 +2,9 @@ package security
 
 import (
 	"crypto/subtle"
+	"errors"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -47,13 +49,31 @@ func NewAuthManager(adminToken string, limitPerMin int, devMode bool) *AuthManag
 }
 
 func (a *AuthManager) Authenticate(bearer string) (Principal, bool) {
-	if bearer != "" && subtle.ConstantTimeCompare([]byte(bearer), []byte(a.adminToken)) == 1 {
+	a.mu.Lock()
+	tok := a.adminToken
+	a.mu.Unlock()
+	if bearer != "" && subtle.ConstantTimeCompare([]byte(bearer), []byte(tok)) == 1 {
 		return Principal{Name: "admin", Role: RoleAdmin}, true
 	}
 	if a.devMode && bearer == "" {
 		return Principal{Name: "local-dev", Role: RoleViewer}, true
 	}
 	return Principal{}, false
+}
+
+// RotateAdminToken verifies the current token and updates it in memory immediately.
+func (a *AuthManager) RotateAdminToken(current, next string) error {
+	next = strings.TrimSpace(next)
+	if len(next) < 16 {
+		return errors.New("توکن جدید باید حداقل ۱۶ کاراکتر باشد")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if subtle.ConstantTimeCompare([]byte(current), []byte(a.adminToken)) != 1 {
+		return errors.New("توکن فعلی اشتباه است")
+	}
+	a.adminToken = next
+	return nil
 }
 
 func (a *AuthManager) CanPerform(role Role, required Role) bool {

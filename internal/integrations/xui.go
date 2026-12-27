@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -138,6 +139,9 @@ func (m *XUIManager) FetchInbounds(ctx context.Context, cfg XUIConfig) ([]Inboun
 		return nil, err
 	}
 	defer listResp.Body.Close()
+	if listResp.StatusCode >= 300 {
+		return nil, fmt.Errorf("3x-ui inbounds list returned HTTP %d", listResp.StatusCode)
+	}
 
 	var payload struct {
 		Success bool `json:"success"`
@@ -151,7 +155,7 @@ func (m *XUIManager) FetchInbounds(ctx context.Context, cfg XUIConfig) ([]Inboun
 			Down     int64  `json:"down"`
 		} `json:"obj"`
 	}
-	if err := json.NewDecoder(listResp.Body).Decode(&payload); err != nil {
+	if err := json.NewDecoder(io.LimitReader(listResp.Body, 4<<20)).Decode(&payload); err != nil {
 		return nil, err
 	}
 	if !payload.Success {
