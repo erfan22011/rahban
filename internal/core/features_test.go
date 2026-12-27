@@ -193,7 +193,7 @@ func TestSelfHealingCloudflareFailoverAndFailback(t *testing.T) {
 	}
 
 	primary := &models.Server{
-		ID: "srv_primary_cf", Name: "IR-Main", IP: "89.47.198.52",
+		ID: "srv_primary_cf", Name: "IR-Main", IP: "198.51.100.10",
 		Role: models.RolePrimary, Status: models.StatusHealthy,
 		Location: "iran",
 		Metrics: models.ServerMetrics{
@@ -203,7 +203,7 @@ func TestSelfHealingCloudflareFailoverAndFailback(t *testing.T) {
 		},
 	}
 	fallback := &models.Server{
-		ID: "srv_fallback_cf", Name: "EU-Backup", IP: "213.189.26.97",
+		ID: "srv_fallback_cf", Name: "EU-Backup", IP: "203.0.113.20",
 		Role: models.RoleStandby, Status: models.StatusStandby,
 		Location: "foreign",
 		Metrics: models.ServerMetrics{
@@ -499,8 +499,8 @@ func TestMeshRotationDefaultOffAndTelegramBackupReport(t *testing.T) {
 
 func TestTrafficAuditOverheadAndBillingAnomaly(t *testing.T) {
 	srvs := []*models.Server{
-		{ID: "ir1", Name: "IR-01", IP: "89.47.198.52", Location: "iran"},
-		{ID: "eu1", Name: "EU-01", IP: "213.189.26.97", Location: "foreign"},
+		{ID: "ir1", Name: "IR-01", IP: "198.51.100.10", Location: "iran"},
+		{ID: "eu1", Name: "EU-01", IP: "203.0.113.20", Location: "foreign"},
 	}
 	recs := []models.TrafficRecord{
 		{ID: "r1", ServerID: "ir1", RealPayloadGB: 100, TunnelRawGB: 118, DatacenterBilledGB: 150},
