@@ -68,8 +68,6 @@ func ClassifyInterface(name string) (models.TunnelType, bool) {
 		return models.TunnelBackhaulWSS, true
 	case strings.HasPrefix(n, "bh-anytls"):
 		return models.TunnelBackhaulAnyTLS, true
-	case strings.HasPrefix(n, "pengu"):
-		return models.TunnelPengu, true
 	case strings.HasPrefix(n, "rh-rev"), strings.HasPrefix(n, "rathole-rev"):
 		return models.TunnelRatholeRev, true
 	case strings.HasPrefix(n, "gost-rev"):
@@ -122,10 +120,10 @@ func ClassifyService(unitName string) (models.TunnelType, bool) {
 		return models.TunnelBackhaulAnyTLS, true
 	case strings.HasPrefix(u, "backhaul-tun"), strings.HasPrefix(u, "bh-tun"):
 		return models.TunnelBackhaulTUN, true
+	case strings.HasPrefix(u, "backhaul-xtcpmux"), strings.HasPrefix(u, "bh-xtcpmux"):
+		return models.TunnelBackhaulXtcpmux, true
 	case strings.HasPrefix(u, "backhaul"):
 		return models.TunnelBackhaul, true
-	case strings.HasPrefix(u, "pengutunnel"), strings.HasPrefix(u, "pengu"):
-		return models.TunnelPengu, true
 	case strings.HasPrefix(u, "rathole-rev"), strings.HasPrefix(u, "rh-rev"):
 		return models.TunnelRatholeRev, true
 	case strings.HasPrefix(u, "rathole"):
@@ -262,16 +260,12 @@ func RecoveryCommandForTunnel(t models.Tunnel) (action string, serviceName strin
 	case models.TunnelGost, models.TunnelGostRev:
 		return "restart_service", "gost"
 	case models.TunnelBackhaul, models.TunnelBackhaulRev,
-		models.TunnelBackhaulTCPMux, models.TunnelBackhaulWS, models.TunnelBackhaulWSS,
+		models.TunnelBackhaulTCPMux, models.TunnelBackhaulXtcpmux, models.TunnelBackhaulWS, models.TunnelBackhaulWSS,
 		models.TunnelBackhaulWSMux, models.TunnelBackhaulWSSMux, models.TunnelBackhaulXWsMux,
 		models.TunnelBackhaulAnyTLS, models.TunnelBackhaulTUN:
 		return "restart_service", "backhaul"
 	case models.TunnelIPXICMP, models.TunnelIPXBIP:
 		return "apply_route", t.InterfaceName
-	case models.TunnelPengu, models.TunnelPenguTCP, models.TunnelPenguUDP,
-		models.TunnelPenguWS, models.TunnelPenguWSS, models.TunnelPenguQUIC,
-		models.TunnelPenguMux, models.TunnelPenguReality:
-		return "verify_health", t.InterfaceName
 	case models.TunnelRathole, models.TunnelRatholeRev:
 		return "restart_service", "rathole"
 	case models.TunnelXrayRev:

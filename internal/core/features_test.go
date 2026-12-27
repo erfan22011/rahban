@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"sentinel/internal/backhaul"
 	"sentinel/internal/bootstrap"
 	"sentinel/internal/models"
 	"sentinel/internal/notify"
@@ -333,9 +334,9 @@ func TestNewSafeTransportsAndOptimizeProfiles(t *testing.T) {
 		"backhaul-tcpmux.service": models.TunnelBackhaulTCPMux,
 		"backhaul-wssmux.service": models.TunnelBackhaulWSSMux,
 		"backhaul-xwsmux.service": models.TunnelBackhaulXWsMux,
-		"backhaul-anytls.service": models.TunnelBackhaulAnyTLS,
-		"backhaul-tun.service":    models.TunnelBackhaulTUN,
-		"pengutunnel.service":     models.TunnelPengu,
+		"backhaul-anytls.service":  models.TunnelBackhaulAnyTLS,
+		"backhaul-tun.service":     models.TunnelBackhaulTUN,
+		"backhaul-xtcpmux.service": models.TunnelBackhaulXtcpmux,
 	}
 	for unit, want := range cases {
 		if got, ok := tunnel.ClassifyService(unit); !ok || got != want {
@@ -515,6 +516,29 @@ func TestTrafficAuditOverheadAndBillingAnomaly(t *testing.T) {
 	}
 	if sum.Items[1].RatioAnomaly {
 		t.Fatalf("EU-01 should not trigger anomaly, got %+v", sum.Items[1])
+	}
+}
+
+func TestBackhaulRealPlanAndTransports(t *testing.T) {
+	transports := []string{"tcp", "tcpmux", "xtcpmux", "ws", "wss", "wsmux", "wssmux", "xwsmux", "anytls", "tun"}
+	for _, tr := range transports {
+		plan, tok, err := backhaul.BuildPlan(backhaul.PlanRequest{
+			ID: "bh-" + tr, Transport: "backhaul_" + tr,
+			ServerIP: "198.51.100.10", TunnelPort: 3080,
+			Ports: []string{"443", "8080=9000"}, AcceptUDP: true,
+		})
+		if err != nil {
+			t.Fatalf("BuildPlan(%s) failed: %v", tr, err)
+		}
+		if len(tok) != 64 {
+			t.Fatalf("expected 64-hex random token, got len=%d", len(tok))
+		}
+		if !strings.Contains(plan.ServerConfig, `transport = "`+tr+`"`) || !strings.Contains(plan.ClientConfig, `remote_addr = "198.51.100.10:3080"`) {
+			t.Fatalf("unexpected generated config for %s:\n%s\n%s", tr, plan.ServerConfig, plan.ClientConfig)
+		}
+	}
+	if _, _, err := backhaul.BuildPlan(backhaul.PlanRequest{ID: "bad;id", Transport: "tcp", TunnelPort: 3080}); err == nil {
+		t.Fatal("expected shell-like ID to be rejected")
 	}
 }
 

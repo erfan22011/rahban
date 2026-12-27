@@ -662,6 +662,7 @@ const TUNNEL_CATALOG = [
     transports: [
       { v: "backhaul_rev", label: "Reverse (TCP)" },
       { v: "backhaul_tcpmux", label: "TCPMux (SMUX)" },
+      { v: "backhaul_xtcpmux", label: "XTCPMux (SMUX)" },
       { v: "backhaul_ws", label: "WebSocket (WS)" },
       { v: "backhaul_wss", label: "WebSocket TLS (WSS)" },
       { v: "backhaul_wsmux", label: "WSMux" },
@@ -670,19 +671,6 @@ const TUNNEL_CATALOG = [
       { v: "backhaul_anytls", label: "AnyTLS (uTLS)" },
       { v: "backhaul_tun", label: "TUN over TCP" },
       { v: "backhaul", label: "Backhaul (Standard)" },
-    ],
-  },
-  {
-    id: "pengutunnel", label: "PenguTunnel",
-    transports: [
-      { v: "pengutunnel_tcp", label: "TCP" },
-      { v: "pengutunnel_udp", label: "UDP" },
-      { v: "pengutunnel_ws", label: "WebSocket (WS)" },
-      { v: "pengutunnel_wss", label: "WebSocket TLS (WSS)" },
-      { v: "pengutunnel_quic", label: "QUIC" },
-      { v: "pengutunnel_mux", label: "MUX" },
-      { v: "pengutunnel_reality", label: "Reality" },
-      { v: "pengutunnel", label: "Discovery / Generic" },
     ],
   },
   { id: "xray_rev", label: "Xray Reverse", transports: [{ v: "xray_rev", label: "Xray-Rev" }] },
@@ -1889,6 +1877,67 @@ document.getElementById("traffic-audit-form")?.addEventListener("submit", async 
     ev.target.reset();
   } catch (e) {
     alert((currentLang === "en" ? "Error: " : "خطا: ") + e.message);
+  }
+});
+
+document.getElementById("btn-bh-plan")?.addEventListener("click", async () => {
+  const form = document.getElementById("concurrent-tunnel-form");
+  const out = document.getElementById("bh-plan-output");
+  const msg = document.getElementById("ct-msg");
+  if (!form || !out) return;
+  const f = new FormData(form);
+  const srcSrv = lastServersCache.find((s) => s.id === String(f.get("source_server_id") || ""));
+  const portsRaw = String(f.get("ports") || "443").split(",").map((x) => x.trim()).filter(Boolean);
+  try {
+    const plan = await api("/api/v1/backhaul/plan", {
+      method: "POST",
+      body: JSON.stringify({
+        id: String(f.get("interface_name") || f.get("name") || "bh1").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24) || "bh1",
+        transport: String(f.get("type") || "backhaul_tcpmux"),
+        server_ip: srcSrv ? srcSrv.ip : "198.51.100.10",
+        tunnel_port: Number(f.get("tunnel_port") || 3080),
+        ports: portsRaw,
+        accept_udp: true,
+      }),
+    });
+    out.style.display = "block";
+    out.textContent = `# === SERVER (${plan.config_path}) ===\n${plan.server_config}\n# === CLIENT (${plan.config_path}) ===\n${plan.client_config}\n# === SERVER INSTALL CMD ===\n${plan.server_command}\n\n# === CLIENT INSTALL CMD ===\n${plan.client_command}`;
+    if (msg) msg.textContent = currentLang === "en" ? `Real Backhaul TOML generated (${plan.transport}, token: ${plan.masked_token}).` : `کانفیگ واقعی Backhaul تولید شد (${plan.transport}، توکن: ${plan.masked_token}).`;
+  } catch (e) {
+    if (msg) msg.textContent = (currentLang === "en" ? "Error: " : "خطا: ") + e.message;
+  }
+});
+
+document.getElementById("btn-bh-deploy")?.addEventListener("click", async () => {
+  const form = document.getElementById("concurrent-tunnel-form");
+  const out = document.getElementById("bh-plan-output");
+  const msg = document.getElementById("ct-msg");
+  if (!form || !out) return;
+  const f = new FormData(form);
+  const srcId = String(f.get("source_server_id") || "");
+  const srcSrv = lastServersCache.find((s) => s.id === srcId);
+  const portsRaw = String(f.get("ports") || "443").split(",").map((x) => x.trim()).filter(Boolean);
+  try {
+    const res = await api("/api/v1/backhaul/deploy", {
+      method: "POST",
+      body: JSON.stringify({
+        id: String(f.get("interface_name") || f.get("name") || "bh1").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24) || "bh1",
+        transport: String(f.get("type") || "backhaul_tcpmux"),
+        server_ip: srcSrv ? srcSrv.ip : "198.51.100.10",
+        tunnel_port: Number(f.get("tunnel_port") || 3080),
+        ports: portsRaw,
+        accept_udp: true,
+        role: "server",
+        server_id: srcId,
+      }),
+    });
+    const d = res.deploy || {};
+    if (msg) msg.textContent = d.message || "";
+    out.style.display = "block";
+    out.textContent = d.manual_command || (res.plan && res.plan.server_command) || "";
+    refreshAll();
+  } catch (e) {
+    if (msg) msg.textContent = (currentLang === "en" ? "Error: " : "خطا: ") + e.message;
   }
 });
 

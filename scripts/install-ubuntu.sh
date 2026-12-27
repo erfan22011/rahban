@@ -46,14 +46,14 @@ fi
 # 1. Read-only pre-install scan of existing tunnels & services (never modifies existing configs)
 echo "Scanning existing tunnels & services (read-only)..."
 if command -v ip >/dev/null 2>&1; then
-  FOUND_IFACES="$(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d'@' -f1 | grep -E '^(wg|wgg|gre|erspan|ipip|vxlan|tun|tap|ipx|stls|hy|hysteria|bh-|rh-|xray-rev|pengu)' | grep -vE '^(gre0|gretap0|erspan0|tunl0|sit0|ip6tnl0|ip6gre0)$' || true)"
+  FOUND_IFACES="$(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d'@' -f1 | grep -E '^(wg|wgg|gre|erspan|ipip|vxlan|tun|tap|ipx|stls|hy|hysteria|bh-|rh-|xray-rev)' | grep -vE '^(gre0|gretap0|erspan0|tunl0|sit0|ip6tnl0|ip6gre0)$' || true)"
   if [[ -n "${FOUND_IFACES}" ]]; then
     echo "  Interfaces detected: $(echo "${FOUND_IFACES}" | tr '\n' ' ')"
   else
     echo "  Interfaces detected: none"
   fi
 fi
-FOUND_SVCS="$(systemctl list-units --type=service --state=running --no-legend --plain 2>/dev/null | awk '{print $1}' | grep -E '^(xray-rev|wg-quick@|openvpn|backhaul|bh-|rathole|rh-|gost|tuic|shadowtls|paqet|hysteria|waterwall|chisel|frp|autossh|pengu)' || true)"
+FOUND_SVCS="$(systemctl list-units --type=service --state=running --no-legend --plain 2>/dev/null | awk '{print $1}' | grep -E '^(xray-rev|wg-quick@|openvpn|backhaul|bh-|rathole|rh-|gost|tuic|shadowtls|paqet|hysteria|waterwall|chisel|frp|autossh)' || true)"
 if [[ -n "${FOUND_SVCS}" ]]; then
   echo "  Services detected  : $(echo "${FOUND_SVCS}" | tr '\n' ' ')"
 else

@@ -202,6 +202,7 @@
                   <option value="xray_rev">Xray-Rev</option>
                   <option value="backhaul_rev">Backhaul-Rev</option>
                   <option value="backhaul_tcpmux">Backhaul TCPMux</option>
+                  <option value="backhaul_xtcpmux">Backhaul XTCPMux</option>
                   <option value="backhaul_ws">Backhaul WS</option>
                   <option value="backhaul_wss">Backhaul WSS</option>
                   <option value="backhaul_wsmux">Backhaul WSMux</option>
@@ -211,7 +212,6 @@
                   <option value="backhaul_tun">Backhaul TUN</option>
                   <option value="ipx_icmp">IPX ICMP</option>
                   <option value="ipx_bip">IPX BIP</option>
-                  <option value="pengutunnel">PenguTunnel (Discovery)</option>
                   <option value="rathole_rev">Rathole-Rev</option>
                   <option value="gost_rev">Gost-Rev</option>
                   <option value="wireguard_gaming">WireGuard Gaming</option>
@@ -321,6 +321,11 @@
             </div>
           </form>
           <p class="muted" id="ct-msg" style="margin-top:8px;font-size:12px;"></p>
+          <div class="form-row" style="margin-top:10px;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm" type="button" id="btn-bh-plan">تولید کانفیگ واقعی Backhaul (Server + Client)</button>
+            <button class="btn btn-primary btn-sm" type="button" id="btn-bh-deploy">استقرار و بررسی Backhaul</button>
+          </div>
+          <pre id="bh-plan-output" dir="ltr" class="muted" style="display:none;margin-top:10px;background:rgba(15,23,42,0.55);padding:12px;border-radius:10px;font-size:11px;overflow:auto;max-height:260px;"></pre>
         </div>
         </div>
         <div class="subpanel" id="sub-tun-split">

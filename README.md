@@ -22,7 +22,7 @@
 
 ### Core Highlights
 - **Auto-Discovery (Read-Only):** Detects existing tunnel interfaces & systemd services on first run without modifying configs.
-- **2-Level Tunnel Catalog:** Clean cascading selector (**Tunnel Family → Transport**) covering Backhaul, WireGuard / Gaming WG, Xray-Rev, IPX (`icmp`, `bip`), Rathole, Gost, Hysteria, TUIC, Stealth TLS, ShadowTLS, GRE/IPIP/VXLAN, OpenVPN, SSH, and PenguTunnel discovery metadata.
+- **2-Level Tunnel Catalog & Real Backhaul Engine:** Clean cascading selector (**Tunnel Family → Transport**) with built-in **`backhaul-ir_spoof`** TOML config generator, validator (`backhaul -check`), and systemd deployer covering `tcp`, `tcpmux`, `xtcpmux`, `ws`, `wss`, `wsmux`, `wssmux`, `xwsmux`, `anytls`, and `tun`, alongside WireGuard / Gaming WG, Xray-Rev, IPX (`icmp`, `bip`), Rathole, Gost, Hysteria, TUIC, Stealth TLS, ShadowTLS, GRE/IPIP/VXLAN, OpenVPN, and SSH.
 - **Self-Healing + Cloudflare DNS:** Multi-check health verification, `fallback_order`, port-preserving failover, and automatic failback.
 - **Concurrent Multi-Tunnels & Split (Default OFF):** Run multiple standby tunnels with unique `tunnel_port` and shared config `ports`; optional FNV-1a flow-affinity traffic splitting.
 - **BBR & Traffic Audit:** Safe reversible Linux `sysctl` presets (`balanced`, `low_latency_gaming`, `high_throughput`) + billing multiplier anomaly detection (`> 1.15x`).
@@ -57,7 +57,7 @@ sudo grep SENTINEL_ADMIN_TOKEN /etc/sentinel/core.env
 
 ### امکانات کلیدی
 - **شناسایی خودکار فقط‌خواندنی:** هنگام اولین اجرا، تانل‌ها و سرویس‌های قبلی سرور را بدون تغییر پیکربندی‌ها کشف و نمایش می‌دهد.
-- **انتخابگر دو‌مرحله‌ای تانل و ترنسپورت:** ابتدا نوع تانل و سپس ترنسپورت‌های مربوطه (`Backhaul`، `PenguTunnel`، `WireGuard`، `IPX`، `Xray-Rev`، `GRE/VXLAN`، `Rathole`، `Gost`، `Hysteria` و...).
+- **انتخابگر دو‌مرحله‌ای و موتور واقعی Backhaul:** تولید و اعتبارسنجی کانفیگ واقعی `backhaul-ir_spoof` (`tcp`, `tcpmux`, `xtcpmux`, `ws`, `wss`, `wsmux`, `wssmux`, `xwsmux`, `anytls`, `tun`) به همراه `WireGuard`، `IPX`، `Xray-Rev`، `GRE/VXLAN`، `Rathole`، `Gost`، `Hysteria` و...
 - **خودترمیمی متصل به کلودفلر:** بررسی چندگانهٔ سلامت، اولویت سرور جایگزین، حفظ پورت‌ها و بازگشت خودکار (`Auto-Failback`).
 - **تانل‌های همزمان و تفکیک ارسال (پیش‌فرض: خاموش):** ساخت چند تانل با `tunnel_port` یکتا و پورت کانفیگ مشترک + تفکیک ترافیک با ثبات نشست.
 - **بهینه‌سازی امن BBR و ممیزی ترافیک:** پروفایل‌های قابل بازگردانی `sysctl` + محاسبهٔ سربار تانل و هشدار ضریب دیتاسنتر (`> 1.15x`).

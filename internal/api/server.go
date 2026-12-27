@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"sentinel/internal/backhaul"
 	"sentinel/internal/bootstrap"
 	"sentinel/internal/core"
 	"sentinel/internal/integrations"
@@ -113,6 +114,8 @@ func (s *Server) registerRoutes(staticDir string) {
 	s.mux.HandleFunc("PUT /api/v1/traffic-split", s.authed(security.RoleAdmin, s.handleUpdateTrafficSplit))
 	s.mux.HandleFunc("GET /api/v1/traffic/audit", s.authed(security.RoleViewer, s.handleTrafficAudit))
 	s.mux.HandleFunc("POST /api/v1/traffic/audit", s.authed(security.RoleOperator, s.handleAddTrafficRecord))
+	s.mux.HandleFunc("POST /api/v1/backhaul/plan", s.authed(security.RoleAdmin, s.handleBackhaulPlan))
+	s.mux.HandleFunc("POST /api/v1/backhaul/deploy", s.authed(security.RoleAdmin, s.handleBackhaulDeploy))
 	s.mux.HandleFunc("POST /api/v1/tunnels", s.authed(security.RoleOperator, s.handleAddTunnel))
 	s.mux.HandleFunc("POST /api/v1/tunnels/{id}/heal", s.authed(security.RoleOperator, s.handleHealTunnel))
 	s.mux.HandleFunc("POST /api/v1/tunnels/{id}/activate", s.authed(security.RoleOperator, s.handleActivateTunnel))
@@ -807,6 +810,7 @@ func (s *Server) handleGenerateTunnel(w http.ResponseWriter, r *http.Request, _ 
 		models.TunnelStealthTLS:      "stls",
 		models.TunnelBackhaulRev:     "bh-rev",
 		models.TunnelBackhaulTCPMux:  "bh-tcpmux",
+		models.TunnelBackhaulXtcpmux: "bh-xtcpmux",
 		models.TunnelBackhaulWS:      "bh-ws",
 		models.TunnelBackhaulWSS:     "bh-wss",
 		models.TunnelBackhaulWSMux:   "bh-wsmux",
@@ -816,14 +820,6 @@ func (s *Server) handleGenerateTunnel(w http.ResponseWriter, r *http.Request, _ 
 		models.TunnelBackhaulTUN:     "bh-tun",
 		models.TunnelIPXICMP:         "ipx-icmp",
 		models.TunnelIPXBIP:          "ipx-bip",
-		models.TunnelPengu:           "pengu",
-		models.TunnelPenguTCP:        "pengu-tcp",
-		models.TunnelPenguUDP:        "pengu-udp",
-		models.TunnelPenguWS:         "pengu-ws",
-		models.TunnelPenguWSS:        "pengu-wss",
-		models.TunnelPenguQUIC:       "pengu-quic",
-		models.TunnelPenguMux:        "pengu-mux",
-		models.TunnelPenguReality:    "pengu-reality",
 		models.TunnelRatholeRev:      "rh-rev",
 		models.TunnelGostRev:         "gost-rev",
 		models.TunnelXrayRev:         "xray-rev",
@@ -850,6 +846,7 @@ func (s *Server) handleGenerateTunnel(w http.ResponseWriter, r *http.Request, _ 
 		models.TunnelStealthTLS:      443,
 		models.TunnelBackhaulRev:     3080,
 		models.TunnelBackhaulTCPMux:  3081,
+		models.TunnelBackhaulXtcpmux: 3082,
 		models.TunnelBackhaulWS:      8081,
 		models.TunnelBackhaulWSS:     8444,
 		models.TunnelBackhaulWSMux:   8082,
@@ -857,14 +854,6 @@ func (s *Server) handleGenerateTunnel(w http.ResponseWriter, r *http.Request, _ 
 		models.TunnelBackhaulXWsMux:  8447,
 		models.TunnelBackhaulAnyTLS:  8452,
 		models.TunnelBackhaulTUN:     3090,
-		models.TunnelPengu:           8453,
-		models.TunnelPenguTCP:        8454,
-		models.TunnelPenguUDP:        8455,
-		models.TunnelPenguWS:         8456,
-		models.TunnelPenguWSS:        8457,
-		models.TunnelPenguQUIC:       8458,
-		models.TunnelPenguMux:        8459,
-		models.TunnelPenguReality:    8460,
 		models.TunnelRatholeRev:      2333,
 		models.TunnelGostRev:         8446,
 		models.TunnelXrayRev:         9877,
@@ -2087,6 +2076,75 @@ func (s *Server) handleAddTrafficRecord(w http.ResponseWriter, r *http.Request, 
 	s.engine.RecordAudit(p.Name, string(p.Role), "traffic_audit_add", srv.ID, "ok", rec.ID, r.RemoteAddr)
 	s.engine.BroadcastState()
 	writeJSON(w, http.StatusOK, sum)
+}
+
+func (s *Server) handleBackhaulPlan(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	var req backhaul.PlanRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	plan, _, err := backhaul.BuildPlan(req)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "backhaul_plan", plan.ID, "ok", plan.Transport, r.RemoteAddr)
+	writeJSON(w, http.StatusOK, plan)
+}
+
+func (s *Server) handleBackhaulDeploy(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	var in struct {
+		backhaul.PlanRequest
+		Role     string `json:"role"` // server | client
+		ServerID string `json:"server_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if in.Role != "client" {
+		in.Role = "server"
+	}
+	plan, tok, err := backhaul.BuildPlan(in.PlanRequest)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	res := backhaul.DeployLocal(r.Context(), plan, tok, in.Role)
+	sev := "info"
+	if !res.Applied {
+		sev = "warning"
+	}
+	// Record real command in Agent queue if a managed server ID was supplied
+	if in.ServerID != "" {
+		now := time.Now().UTC()
+		_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
+			ID: security.NewID("cmd"), ServerID: in.ServerID,
+			Action: "apply_route",
+			Params: map[string]string{
+				"engine":      "backhaul-ir_spoof",
+				"tunnel_id":   plan.ID,
+				"transport":   plan.Transport,
+				"role":        in.Role,
+				"config_path": plan.ConfigPath,
+			},
+			Status: "pending", CreatedAt: now, UpdatedAt: now,
+		})
+	}
+	s.engine.RecordEvent(models.Event{
+		Type:     "backhaul_deploy",
+		Severity: sev,
+		ServerID: in.ServerID,
+		Message:  res.Message,
+		Details:  plan.Transport + " (" + plan.ID + ")",
+		Actor:    p.Name,
+	})
+	s.engine.RecordAudit(p.Name, string(p.Role), "backhaul_deploy", plan.ID, "ok", fmt.Sprintf("applied=%t transport=%s", res.Applied, plan.Transport), r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"deploy": res,
+		"plan":   plan,
+	})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
