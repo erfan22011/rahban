@@ -290,6 +290,48 @@
             </table>
           </div>
         </div>
+        <div class="card" id="tunnel-edit-card" style="display:none;margin-top:14px;">
+          <div class="card-head">
+            <h3 style="margin:0;">ویرایش تانل، پورت‌ها و مقادیر</h3>
+            <button class="btn btn-sm" type="button" id="btn-cancel-tun-edit">بستن</button>
+          </div>
+          <form id="tunnel-edit-form" class="stack-form">
+            <input type="hidden" name="id" id="te-id" />
+            <div class="grid-3">
+              <div class="field-group"><label>نام تانل</label><input name="name" id="te-name" required /></div>
+              <div class="field-group"><label>نوع / ترنسپورت</label><input name="type" id="te-type" placeholder="backhaul_rev / gre / wireguard" /></div>
+              <div class="field-group"><label>اینترفیس / سرویس</label><input name="interface_name" id="te-iface" /></div>
+              <div class="field-group"><label>پورت تانل (یکتا)</label><input name="tunnel_port" id="te-tun-port" type="number" min="0" max="65535" /></div>
+              <div class="field-group"><label>پورت‌های کانفیگ (جدا شده با کاما)</label><input name="ports" id="te-ports" placeholder="443,2087" /></div>
+              <div class="field-group"><label>گروه Failover</label><input name="failover_group" id="te-group" /></div>
+              <div class="field-group"><label>Local Endpoint</label><input name="local_endpoint" id="te-local-ep" /></div>
+              <div class="field-group"><label>Remote Endpoint</label><input name="remote_endpoint" id="te-remote-ep" /></div>
+              <div class="field-group"><label>اولویت (کمتر = بالاتر)</label><input name="priority" id="te-priority" type="number" min="0" max="99" /></div>
+            </div>
+            <div class="form-row" style="margin-top:8px;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+              <div style="display:flex;gap:14px;flex-wrap:wrap;">
+                <label class="checkbox-row"><input type="checkbox" id="te-auto-heal" /> خودترمیمی فعال</label>
+                <label class="checkbox-row"><input type="checkbox" id="te-apply" checked /> اعمال واقعی روی ایجنت سرور</label>
+              </div>
+              <button class="btn btn-primary btn-sm" type="submit">ذخیره و اعمال</button>
+            </div>
+            <p class="muted" id="te-msg" style="margin-top:6px;font-size:12px;"></p>
+          </form>
+        </div>
+        <div class="card" id="agent-commands-card" style="margin-top:14px;">
+          <div class="card-head">
+            <h3 style="margin:0;">صف و نتیجه واقعی دستورات ایجنت</h3>
+            <span class="pill pill-info" id="commands-count-pill">0</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>دستور</th><th>سرور</th><th>وضعیت</th><th>نتیجه واقعی / خطا</th><th>زمان</th></tr>
+              </thead>
+              <tbody id="commands-tbody"></tbody>
+            </table>
+          </div>
+        </div>
         </div>
         <div class="subpanel" id="sub-tun-create">
         <div class="card" id="concurrent-tunnel-card">

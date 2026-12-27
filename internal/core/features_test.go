@@ -533,7 +533,7 @@ func TestBackhaulRealPlanAndTransports(t *testing.T) {
 		if len(tok) != 64 {
 			t.Fatalf("expected 64-hex random token, got len=%d", len(tok))
 		}
-		if !strings.Contains(plan.ServerConfig, `transport = "`+tr+`"`) || !strings.Contains(plan.ClientConfig, `remote_addr = "198.51.100.10:3080"`) {
+		if !strings.Contains(plan.ServerConfig, `type = "`+tr+`"`) || !strings.Contains(plan.ServerConfig, `[listener]`) || !strings.Contains(plan.ServerConfig, `[ports]`) || !strings.Contains(plan.ClientConfig, `remote_addr = "198.51.100.10:3080"`) {
 			t.Fatalf("unexpected generated config for %s:\n%s\n%s", tr, plan.ServerConfig, plan.ClientConfig)
 		}
 	}

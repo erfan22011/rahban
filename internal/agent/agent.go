@@ -159,24 +159,16 @@ func (a *Agent) Run(ctx context.Context) error {
 
 func (a *Agent) sendHeartbeat(ctx context.Context) error {
 	netIfs, tuns := tunnel.DiscoverLocalInterfaces(a.serverID)
-	// Evaluate interface up/down instead of assuming presence of a tunnel means unhealthy.
-	allTunHealthy := true
-	for _, n := range netIfs {
-		if n.IsTun && n.State != "up" {
-			allTunHealthy = false
-			break
-		}
-	}
+	svcTuns := tunnel.DiscoverLocalServices(a.serverID)
+	allTuns := append(tuns, svcTuns...)
+
+	// Collect real host OS metrics (never hardcoded true).
+	metrics := CollectHostMetrics(ctx, "", netIfs, svcTuns)
 	payload := map[string]any{
 		"server_id":  a.serverID,
 		"interfaces": netIfs,
-		"tunnels":    tuns,
-		"metrics": models.ServerMetrics{
-			ICMPReachable:  true,
-			ServiceHealthy: true,
-			TunnelHealthy:  allTunHealthy,
-			RecordedAt:     time.Now().UTC(),
-		},
+		"tunnels":    allTuns,
+		"metrics":    metrics,
 	}
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.CoreURL+"/api/v1/agent/heartbeat", bytes.NewReader(body))
@@ -198,8 +190,40 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&reply); err == nil && len(reply.Commands) > 0 {
 		for _, cmd := range reply.Commands {
-			_, _ = ExecuteAllowlistedCommand(ctx, cmd)
+			res := ExecuteCommandStructured(ctx, cmd)
+			_ = a.reportCommandResult(ctx, cmd.ID, res)
 		}
 	}
+	return nil
+}
+
+func (a *Agent) reportCommandResult(ctx context.Context, commandID string, res CommandResult) error {
+	msg := res.Output
+	if !res.OK && res.ErrText != "" {
+		if msg != "" {
+			msg += " | " + res.ErrText
+		} else {
+			msg = res.ErrText
+		}
+	}
+	payload := map[string]any{
+		"server_id":  a.serverID,
+		"command_id": commandID,
+		"status":     res.Status,
+		"result":     msg,
+	}
+	body, _ := json.Marshal(payload)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.CoreURL+"/api/v1/agent/command-result", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Sentinel-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+	req.Header.Set("X-Sentinel-Nonce", security.RandomToken(12))
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close()
 	return nil
 }

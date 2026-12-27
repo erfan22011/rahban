@@ -153,6 +153,15 @@ func (s *Store) load() error {
 	if loaded.Settings.MonitorNormalSec == 0 {
 		loaded.Settings = DefaultSettings()
 	}
+	if loaded.TrafficSplit.ActiveShares == nil {
+		loaded.TrafficSplit.ActiveShares = make(map[string]float64)
+	}
+	if loaded.TrafficSplit.Rules == nil {
+		loaded.TrafficSplit.Rules = []models.TrafficSplitRule{}
+	}
+	if loaded.TrafficSplit.AffinityMode == "" {
+		loaded.TrafficSplit.AffinityMode = "flow_hash"
+	}
 	s.state = loaded
 	return nil
 }
@@ -589,6 +598,32 @@ func (s *Store) PendingCommands(serverID string) []*models.AgentCommand {
 			cp := *c
 			out = append(out, &cp)
 		}
+	}
+	return out
+}
+
+func (s *Store) GetCommand(id string) (*models.AgentCommand, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	c, ok := s.state.Commands[id]
+	if !ok {
+		return nil, false
+	}
+	cp := *c
+	return &cp, true
+}
+
+func (s *Store) ListCommands(limit int) []*models.AgentCommand {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]*models.AgentCommand, 0, len(s.state.Commands))
+	for _, c := range s.state.Commands {
+		cp := *c
+		out = append(out, &cp)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
 	}
 	return out
 }

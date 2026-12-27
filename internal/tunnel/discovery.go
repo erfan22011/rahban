@@ -263,6 +263,12 @@ func RecoveryCommandForTunnel(t models.Tunnel) (action string, serviceName strin
 		models.TunnelBackhaulTCPMux, models.TunnelBackhaulXtcpmux, models.TunnelBackhaulWS, models.TunnelBackhaulWSS,
 		models.TunnelBackhaulWSMux, models.TunnelBackhaulWSSMux, models.TunnelBackhaulXWsMux,
 		models.TunnelBackhaulAnyTLS, models.TunnelBackhaulTUN:
+		if strings.HasSuffix(t.InterfaceName, ".service") || strings.HasPrefix(t.InterfaceName, "rahban-bh-") {
+			return "restart_service", t.InterfaceName
+		}
+		if t.InterfaceName != "" {
+			return "restart_service", "rahban-bh-" + t.InterfaceName + ".service"
+		}
 		return "restart_service", "backhaul"
 	case models.TunnelIPXICMP, models.TunnelIPXBIP:
 		return "apply_route", t.InterfaceName

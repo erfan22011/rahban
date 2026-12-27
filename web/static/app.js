@@ -372,6 +372,7 @@ document.addEventListener("click", (ev) => {
   else if (act === "edit-srv") openServerForm(id);
   else if (act === "sync-srv") syncServer(id);
   else if (act === "delete-srv") deleteServer(id);
+  else if (act === "edit-tun") openEditTunnel(id);
   else if (act === "heal-tun") healTunnel(id);
   else if (act === "activate-tun") activateTunnel(id);
   else if (act === "toggle-tun") toggleTunnel(id, el.dataset.disabled === "true");
@@ -422,7 +423,7 @@ function statusPill(st) {
 
 async function refreshAll() {
   try {
-    const [summary, servers, tunnels, topo, cfAccs, cfRecs, lb, backups, events, settings] = await Promise.all([
+    const [summary, servers, tunnels, topo, cfAccs, cfRecs, lb, backups, events, settings, commands] = await Promise.all([
       api("/api/v1/summary"),
       api("/api/v1/servers"),
       api("/api/v1/tunnels"),
@@ -433,11 +434,13 @@ async function refreshAll() {
       api("/api/v1/backups"),
       api("/api/v1/events"),
       api("/api/v1/settings"),
+      api("/api/v1/commands").catch(() => []),
     ]);
     hideLogin();
     renderOverview(summary, servers, events);
     renderServers(servers);
     renderTunnels(tunnels);
+    renderCommands(commands || []);
     renderMonitoring(tunnels);
     renderTopology(topo);
     renderCloudflare(cfAccs, cfRecs);
@@ -925,6 +928,7 @@ function renderTunnels(tunnels) {
       <td><span class="ltr-num">${Number(t.latency_ms).toFixed(1)}ms / ${Number(t.jitter_ms).toFixed(1)}ms / ${Number(t.packet_loss_percent).toFixed(1)}%</span></td>
       <td><div class="act-group">
         ${t.status !== "down" && !t.is_primary ? `<button class="btn btn-sm btn-primary" data-action="activate-tun" data-id="${esc(t.id)}">${esc(dict.btnActivate)}</button>` : ''}
+        <button class="btn btn-sm" data-action="edit-tun" data-id="${esc(t.id)}">${currentLang === "en" ? "Edit" : "ویرایش"}</button>
         <button class="btn btn-sm" data-action="toggle-tun" data-id="${esc(t.id)}" data-disabled="${t.disabled ? "false" : "true"}">${t.disabled ? (currentLang === "en" ? "Restore" : "بازگردانی") : (currentLang === "en" ? "Pause" : "توقف موقت")}</button>
         <button class="btn btn-sm btn-ok" data-action="heal-tun" data-id="${esc(t.id)}">${esc(dict.btnHeal)}</button>
         <button class="btn btn-sm btn-danger" data-action="delete-tun" data-id="${esc(t.id)}">${currentLang === "en" ? "Delete" : "حذف"}</button>
@@ -1255,6 +1259,91 @@ async function recoverSrv(id) {
   await api(`/api/v1/servers/${encodeURIComponent(id)}/recover`, { method: "POST" });
   refreshAll();
 }
+function openEditTunnel(id) {
+  const t = (lastTunnelsCache || []).find((x) => x.id === id);
+  if (!t) return;
+  const card = document.getElementById("tunnel-edit-card");
+  if (!card) return;
+  document.getElementById("te-id").value = t.id || "";
+  document.getElementById("te-name").value = t.name || "";
+  document.getElementById("te-type").value = t.type || "";
+  document.getElementById("te-iface").value = t.interface_name || "";
+  document.getElementById("te-tun-port").value = t.tunnel_port || "";
+  document.getElementById("te-ports").value = t.ports || "";
+  document.getElementById("te-group").value = t.failover_group || "";
+  document.getElementById("te-local-ep").value = t.local_endpoint || "";
+  document.getElementById("te-remote-ep").value = t.remote_endpoint || "";
+  document.getElementById("te-priority").value = t.priority || 10;
+  document.getElementById("te-auto-heal").checked = !!t.auto_heal_enabled;
+  document.getElementById("te-apply").checked = true;
+  document.getElementById("te-msg").textContent = "";
+  card.style.display = "block";
+  card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function renderCommands(cmds) {
+  const tbody = document.getElementById("commands-tbody");
+  const pill = document.getElementById("commands-count-pill");
+  if (pill) pill.textContent = String(cmds.length || 0);
+  if (!tbody) return;
+  if (!cmds || cmds.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="5" class="muted">${currentLang === "en" ? "No agent commands queued yet." : "هنوز دستوری در صف ایجنت ثبت نشده است."}</td></tr>`;
+    return;
+  }
+  const badge = (st) => {
+    const cls = st === "succeeded" ? "pill-ok" : st === "failed" ? "pill-err" : st === "dispatched" ? "pill-info" : "pill-warn";
+    return `<span class="pill ${cls}">${esc(st || "unknown")}</span>`;
+  };
+  tbody.innerHTML = cmds.slice(0, 20).map((c) => `
+    <tr>
+      <td><strong class="ltr-num">${esc(c.action)}</strong></td>
+      <td class="ltr-num">${esc(c.server_id)}</td>
+      <td>${badge(c.status)}</td>
+      <td class="ltr-num" style="max-width:340px;white-space:normal;word-break:break-word;">${esc(c.result || (currentLang === "en" ? "waiting for agent heartbeat..." : "در انتظار دریافت توسط ایجنت..."))}</td>
+      <td class="ltr-num">${esc(c.updated_at ? new Date(c.updated_at).toLocaleString() : "")}</td>
+    </tr>`).join("");
+}
+
+document.addEventListener("click", (ev) => {
+  if (ev.target && ev.target.id === "btn-cancel-tun-edit") {
+    const card = document.getElementById("tunnel-edit-card");
+    if (card) card.style.display = "none";
+  }
+});
+
+document.addEventListener("submit", async (ev) => {
+  if (!ev.target || ev.target.id !== "tunnel-edit-form") return;
+  ev.preventDefault();
+  const id = document.getElementById("te-id").value;
+  const msg = document.getElementById("te-msg");
+  const payload = {
+    name: document.getElementById("te-name").value.trim(),
+    type: document.getElementById("te-type").value.trim(),
+    interface_name: document.getElementById("te-iface").value.trim(),
+    tunnel_port: Number(document.getElementById("te-tun-port").value || 0),
+    ports: document.getElementById("te-ports").value.trim(),
+    failover_group: document.getElementById("te-group").value.trim(),
+    local_endpoint: document.getElementById("te-local-ep").value.trim(),
+    remote_endpoint: document.getElementById("te-remote-ep").value.trim(),
+    priority: Number(document.getElementById("te-priority").value || 0),
+    auto_heal_enabled: document.getElementById("te-auto-heal").checked,
+    apply: document.getElementById("te-apply").checked,
+  };
+  try {
+    const res = await api(`/api/v1/tunnels/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+    const n = (res.command_ids || []).length;
+    msg.textContent = currentLang === "en"
+      ? `Saved (backup: ${res.backup_id}). Dispatched ${n} agent command(s).`
+      : `ذخیره شد (بکاپ: ${res.backup_id}). ${n} دستور واقعی برای ایجنت ارسال شد.`;
+    refreshAll();
+  } catch (e) {
+    msg.textContent = (currentLang === "en" ? "Error: " : "خطا: ") + e.message;
+  }
+});
+
 async function healTunnel(id) {
   await api(`/api/v1/tunnels/${encodeURIComponent(id)}/heal`, { method: "POST" });
   refreshAll();

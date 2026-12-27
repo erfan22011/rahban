@@ -205,19 +205,103 @@ func BuildPlan(req PlanRequest) (*PlanResult, string, error) {
 	secPath := filepath.ToSlash(filepath.Join(SecretsDir, id+".token"))
 	svcName := "rahban-bh-" + id + ".service"
 
-	serverCfg := fmt.Sprintf(`[server]
-bind_addr = "0.0.0.0:%d"
-transport = %q
-token_file = %q
-ports = %s
-accept_udp = %t
-`, req.TunnelPort, tr, secPath, formatTOMLStringSlice(ports), req.AcceptUDP)
+	// Render exact backhaul-ir_spoof 0.1.0 TOML schema (verified against `backhaul -check`).
+	muxBlock := ""
+	if strings.HasSuffix(tr, "mux") {
+		muxBlock = `
+[mux]
+mux_version = 2
+mux_concurrency = 8
+mux_framesize = 32768
+mux_recievebuffer = 4194304
+mux_streambuffer = 2097152
+`
+	}
+	tunServerBlock := ""
+	tunClientBlock := ""
+	portsForwarder := ""
+	clientPoolLine := "\nconnection_pool = 8"
+	if tr == "tun" {
+		tunServerBlock = fmt.Sprintf(`
+[tun]
+encapsulation = "tcp"
+name = "bh-%s"
+local_addr = "10.200.0.1/30"
+remote_addr = "10.200.0.2/30"
+mtu = 1500
+`, id)
+		tunClientBlock = fmt.Sprintf(`
+[tun]
+encapsulation = "tcp"
+name = "bh-%s"
+local_addr = "10.200.0.2/30"
+remote_addr = "10.200.0.1/30"
+mtu = 1500
+`, id)
+		portsForwarder = "\nforwarder = \"backhaul\""
+		clientPoolLine = ""
+	}
+	acceptUDPLine := ""
+	acceptUDPBlock := ""
+	if req.AcceptUDP && tr == "tcp" {
+		acceptUDPLine = "\naccept_udp = true"
+		acceptUDPBlock = `
+[accept_udp]
+ring_size = 64
+frame_size = 2048
+peer_idle_timeout_s = 120
+write_timeout_ms = 3
+`
+	}
 
-	clientCfg := fmt.Sprintf(`[client]
+	serverCfg := fmt.Sprintf(`[transport]
+type = %q
+heartbeat_interval = 10
+heartbeat_timeout = 25
+nodelay = true
+keepalive_period = 40%s
+
+[security]
+token = %q
+
+[listener]
+bind_addr = "0.0.0.0:%d"
+
+[ports]
+mapping = %s%s
+%s%s%s
+[tuning]
+auto_tuning = false
+tuning_profile = "balanced"
+workers = 0
+
+[logging]
+log_level = "info"
+`, tr, acceptUDPLine, tok, req.TunnelPort, formatTOMLStringSlice(ports), portsForwarder, acceptUDPBlock, muxBlock, tunServerBlock)
+
+	clientCfg := fmt.Sprintf(`[transport]
+type = %q
+heartbeat_interval = 10
+heartbeat_timeout = 25
+nodelay = true
+keepalive_period = 40%s
+
+[security]
+token = %q
+
+[dialer]
 remote_addr = "%s:%d"
-transport = %q
-token_file = %q
-`, ip, req.TunnelPort, tr, secPath)
+dial_timeout = 10
+retry_interval = 3
+%s%s
+[tuning]
+auto_tuning = false
+tuning_profile = "balanced"
+workers = 0
+
+[logging]
+log_level = "info"
+`, tr, clientPoolLine, tok, ip, req.TunnelPort, muxBlock, tunClientBlock)
 
 	unitTpl := func(desc string) string {
 		return fmt.Sprintf(`[Unit]
@@ -244,8 +328,8 @@ WantedBy=multi-user.target
 				"(sudo test -f %s || (head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n' | sudo tee %s > /dev/null && sudo chmod 600 %s)) && "+
 				"sudo tee %s > /dev/null <<'EOF'\n%sEOF\n"+
 				"sudo chmod 600 %s && %s -c %s -check && "+
-				"sudo systemctl daemon-reload && sudo systemctl enable --now %s",
-			SecretsDir, ConfigDir, secPath, secPath, secPath, cfgPath, cfg, cfgPath, DefaultBinaryPath, cfgPath, svcName,
+				"sudo systemctl daemon-reload && sudo systemctl enable %s && sudo systemctl restart %s",
+			SecretsDir, ConfigDir, secPath, secPath, secPath, cfgPath, cfg, cfgPath, DefaultBinaryPath, cfgPath, svcName, svcName,
 		)
 	}
 
@@ -332,7 +416,10 @@ func DeployLocal(ctx context.Context, plan *PlanResult, token string, role strin
 	if out, err := exec.CommandContext(runCtx, "systemctl", "daemon-reload").CombinedOutput(); err != nil {
 		return DeployResult{Applied: false, BinaryFound: true, ConfigPath: plan.ConfigPath, ServiceName: svcName, Message: string(out)}
 	}
-	if out, err := exec.CommandContext(runCtx, "systemctl", "enable", "--now", svcName).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(runCtx, "systemctl", "enable", svcName).CombinedOutput(); err != nil {
+		return DeployResult{Applied: false, BinaryFound: true, ConfigPath: plan.ConfigPath, ServiceName: svcName, Message: string(out)}
+	}
+	if out, err := exec.CommandContext(runCtx, "systemctl", "restart", svcName).CombinedOutput(); err != nil {
 		return DeployResult{Applied: false, BinaryFound: true, ConfigPath: plan.ConfigPath, ServiceName: svcName, Message: string(out)}
 	}
 	return DeployResult{
