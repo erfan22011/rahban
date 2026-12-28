@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -128,7 +129,7 @@ func NewEngine(cfg config.CoreConfig) (*Engine, error) {
 // On a fresh non-simulation install with no tunnels registered yet, it performs
 // a single read-only auto-discovery of existing interfaces and tunnel services.
 func (e *Engine) Start(ctx context.Context) {
-	if !e.Cfg.EnableSim && len(e.Store.ListTunnels()) == 0 {
+	if !e.Cfg.EnableSim && e.Store.GetSettings().DiscoverExternalTunnels && len(e.Store.ListTunnels()) == 0 {
 		e.DiscoverLocalTunnels("startup-auto-discovery")
 	}
 	go func() {
@@ -277,6 +278,37 @@ func (e *Engine) EvaluateCluster(ctx context.Context) {
 	tunnels := e.Store.ListTunnels()
 
 	for _, s := range servers {
+		// Never leave a non-simulated server marked healthy/degraded/recovering once its agent heartbeat is stale (>90s).
+		if !s.Simulated && !s.LastHeartbeat.IsZero() && time.Since(s.LastHeartbeat) > 90*time.Second {
+			if s.Status != models.StatusUnknown && s.Status != models.StatusFailed {
+				s.Status = models.StatusUnknown
+				s.LastStateChange = time.Now().UTC()
+				_ = e.Store.UpsertServer(s)
+				e.RecordEvent(models.Event{
+					Type:     "agent_heartbeat_stale",
+					Severity: "warning",
+					ServerID: s.ID,
+					Message:  fmt.Sprintf("هارت‌بیت ایجنت سرور %s متوقف شده است (بیش از ۹۰ ثانیه) — ارتباط آفلاین است", s.Name),
+					Actor:    "monitor-engine",
+				})
+			}
+			// Mark managed tunnels referencing this stale/offline server as down (never leave fake healthy/100 score).
+			for _, t := range tunnels {
+				if t.Discovered || t.Disabled {
+					continue
+				}
+				if (t.SourceServerID == s.ID || t.TargetServerID == s.ID) && (t.Status != models.TunnelDown || t.Score > 0) {
+					t.Status = models.TunnelDown
+					t.PacketLossPct = 100
+					t.LatencyMs = 0
+					t.ThroughputMbps = 0
+					t.Score = 0
+					t.FailureReason = fmt.Sprintf("عدم دریافت Heartbeat از سرور %s (بیش از ۹۰ ثانیه)", s.Name)
+					_ = e.Store.UpsertTunnel(t)
+				}
+			}
+			continue
+		}
 		if s.AutoHealDisabled {
 			continue // Per-server self-healing / auto-failover explicitly disabled by admin
 		}
@@ -300,6 +332,9 @@ func (e *Engine) EvaluateCluster(ctx context.Context) {
 		srvByID[s.ID] = s
 	}
 	for _, t := range tunnels {
+		if t.Discovered {
+			continue // Never silently modify/restart pre-existing discovered tunnels
+		}
 		if src, ok := srvByID[t.SourceServerID]; ok && src.AutoHealDisabled {
 			continue
 		}
@@ -396,17 +431,27 @@ func (e *Engine) handleFailover(ctx context.Context, dec failover.Decision, fail
 			}
 			if chosenTun != nil {
 				params["tunnel_id"] = chosenTun.ID
+				params["rahban_id"] = chosenTun.ID
 				params["tunnel_type"] = string(chosenTun.Type)
+				params["interface_name"] = chosenTun.InterfaceName
+				params["local_endpoint"] = chosenTun.LocalEndpoint
+				params["remote_endpoint"] = chosenTun.RemoteEndpoint
 				if chosenTun.Ports != "" {
 					params["ports"] = chosenTun.Ports
 				}
+				if chosenTun.TunnelPort > 0 {
+					params["tunnel_port"] = fmt.Sprintf("%d", chosenTun.TunnelPort)
+				}
+				if len(chosenTun.RoutingDeps) > 0 && chosenTun.RoutingDeps[0] != "" {
+					params["tunnel_cidr"] = chosenTun.RoutingDeps[0]
+				}
+				now := time.Now().UTC()
+				_ = e.Store.UpsertCommand(&models.AgentCommand{
+					ID: security.NewID("cmd"), ServerID: chosenTarget.ID,
+					Action: "apply_route", Params: params, Status: "pending",
+					CreatedAt: now, UpdatedAt: now,
+				})
 			}
-			now := time.Now().UTC()
-			_ = e.Store.UpsertCommand(&models.AgentCommand{
-				ID: security.NewID("cmd"), ServerID: chosenTarget.ID,
-				Action: "apply_route", Params: params, Status: "pending",
-				CreatedAt: now, UpdatedAt: now,
-			})
 
 			res, err := e.CF.UpdateDNSRecord(ctx, acc, rec, chosenTarget.IP, rec.Proxied, "auto-failover from "+failed.Name)
 			if err != nil {
@@ -422,7 +467,7 @@ func (e *Engine) handleFailover(ctx context.Context, dec failover.Decision, fail
 			rec.ActiveServerID = chosenTarget.ID
 			_ = e.Store.UpsertDNSRecord(rec)
 			chosenTarget.Status = models.StatusFailoverActive
-			chosenTarget.LastStateChange = now
+			chosenTarget.LastStateChange = time.Now().UTC()
 			_ = e.Store.UpsertServer(chosenTarget)
 			promotedAny = true
 			e.RecordEvent(models.Event{
@@ -549,7 +594,7 @@ func (e *Engine) selectBestHealthyTunnel() *models.Tunnel {
 	var best *models.Tunnel
 	bestScore := -1.0
 	for _, t := range e.Store.ListTunnels() {
-		if t.Status != models.TunnelHealthy || t.Disabled {
+		if t.Status != models.TunnelHealthy || t.Disabled || t.Discovered {
 			continue
 		}
 		if sc := tunnel.ScorePath(t); sc > bestScore {
@@ -561,6 +606,9 @@ func (e *Engine) selectBestHealthyTunnel() *models.Tunnel {
 }
 
 func (e *Engine) promoteStandbyTunnel(failed *models.Tunnel, standby *models.Tunnel) {
+	if failed == nil || standby == nil || failed.Discovered || standby.Discovered {
+		return
+	}
 	snap, _ := json.Marshal(map[string]any{
 		"failed_tunnel":  failed.ID,
 		"standby_tunnel": standby.ID,
@@ -593,9 +641,16 @@ func (e *Engine) promoteStandbyTunnel(failed *models.Tunnel, standby *models.Tun
 	params := map[string]string{
 		"conflict_policy": "pause_and_restore",
 		"tunnel_id":       standby.ID,
+		"rahban_id":       standby.ID,
 		"tunnel_type":     string(standby.Type),
-		"config_ports":    standby.Ports,
+		"interface_name":  standby.InterfaceName,
+		"local_endpoint":  standby.LocalEndpoint,
+		"remote_endpoint": standby.RemoteEndpoint,
+		"ports":           standby.Ports,
 		"failover_group":  standby.FailoverGroup,
+	}
+	if len(standby.RoutingDeps) > 0 && standby.RoutingDeps[0] != "" {
+		params["tunnel_cidr"] = standby.RoutingDeps[0]
 	}
 	if standby.TunnelPort > 0 {
 		params["tunnel_port"] = fmt.Sprintf("%d", standby.TunnelPort)
@@ -618,21 +673,123 @@ func (e *Engine) promoteStandbyTunnel(failed *models.Tunnel, standby *models.Tun
 }
 
 func (e *Engine) handleTunnelRecovery(t *models.Tunnel, policy models.RecoveryPolicy) {
+	// Never attempt automatic destructive/recovery commands on pre-existing discovered tunnels.
+	if t == nil || t.Discovered {
+		return
+	}
+	diag := healing.DiagnoseCommandError(t.FailureReason)
+	if !diag.SafeToRetry {
+		e.RecordEvent(models.Event{
+			Type:      "tunnel_recovery_escalated",
+			Severity:  "warning",
+			Category:  models.FailTunnel,
+			ServerID:  t.SourceServerID,
+			TunnelID:  t.ID,
+			Message:   fmt.Sprintf("خودترمیمی تانل %s متوقف شد (نیاز به بررسی ادمین): %s", t.Name, diag.Signature),
+			Details:   diag.Summary,
+			Actor:     "self-healing-engine",
+			Simulated: t.Simulated,
+		})
+		return
+	}
 	plan := e.Healing.Plan(t.ID, models.FailTunnel, false, policy)
 	if !plan.AllowedByCircuit {
 		return
 	}
 	action, svc := tunnel.RecoveryCommandForTunnel(*t)
-	cmd := &models.AgentCommand{
-		ID:        security.NewID("cmd"),
-		ServerID:  t.SourceServerID,
-		Action:    action,
-		Params:    map[string]string{"tunnel_id": t.ID, "service": svc},
-		Status:    "pending",
-		CreatedAt: time.Now().UTC(),
-		UpdatedAt: time.Now().UTC(),
+	now := time.Now().UTC()
+	srcEP, dstEP := t.LocalEndpoint, t.RemoteEndpoint
+	srcSrv, srcHas := e.Store.GetServer(t.SourceServerID)
+	dstSrv, dstHas := e.Store.GetServer(t.TargetServerID)
+	if srcHas && srcSrv.IP != "" && dstHas && dstSrv.IP != "" && t.TargetServerID != t.SourceServerID {
+		srcEP = srcSrv.IP
+		dstEP = dstSrv.IP
 	}
-	_ = e.Store.UpsertCommand(cmd)
+	srcCIDR, dstCIDR := "", ""
+	if len(t.RoutingDeps) > 0 && strings.TrimSpace(t.RoutingDeps[0]) != "" {
+		srcCIDR, dstCIDR = pairRecoveryCIDRs(strings.TrimSpace(t.RoutingDeps[0]))
+	}
+	isIranNode := func(srv *models.Server) bool {
+		if srv == nil {
+			return false
+		}
+		return strings.ToLower(srv.Location) == "iran" || strings.Contains(strings.ToLower(srv.Region), "iran")
+	}
+	srcEnableFwd, dstEnableFwd := "false", "false"
+	if strings.TrimSpace(t.Ports) != "" && srcCIDR != "" && dstCIDR != "" {
+		if srcHas && isIranNode(srcSrv) {
+			srcEnableFwd = "true"
+		} else if dstHas && isIranNode(dstSrv) {
+			dstEnableFwd = "true"
+		} else {
+			srcEnableFwd = "true"
+		}
+	}
+	baseParams := map[string]string{
+		"tunnel_id":       t.ID,
+		"rahban_id":       t.ID,
+		"service":         svc,
+		"tunnel_type":     string(t.Type),
+		"interface_name":  t.InterfaceName,
+		"local_endpoint":  srcEP,
+		"remote_endpoint": dstEP,
+		"enable_fwd":      srcEnableFwd,
+	}
+	for k, v := range diag.AutoParams {
+		baseParams[k] = v
+	}
+	if strings.EqualFold(string(t.Type), "gre") && t.InterfaceName != "" {
+		baseParams["gre_key"] = healing.DeterministicGREKey(t.InterfaceName)
+	}
+	if t.Ports != "" {
+		baseParams["ports"] = t.Ports
+	}
+	if t.TunnelPort > 0 {
+		baseParams["tunnel_port"] = fmt.Sprintf("%d", t.TunnelPort)
+	}
+	if srcCIDR != "" {
+		baseParams["tunnel_cidr"] = srcCIDR
+	}
+	if dstCIDR != "" {
+		baseParams["peer_inner_ip"] = strings.SplitN(dstCIDR, "/", 2)[0]
+	}
+	if t.SourceServerID != "" {
+		_ = e.Store.UpsertCommand(&models.AgentCommand{
+			ID:        security.NewID("cmd"),
+			ServerID:  t.SourceServerID,
+			Action:    action,
+			Params:    baseParams,
+			Status:    "pending",
+			CreatedAt: now,
+			UpdatedAt: now,
+		})
+	}
+	// Mirror recovery to peer server for point-to-point kernel tunnels (gre, ipip, vxlan)
+	tLower := strings.ToLower(string(t.Type))
+	if t.TargetServerID != "" && t.TargetServerID != t.SourceServerID && (tLower == "gre" || tLower == "ipip" || tLower == "vxlan") {
+		peerParams := make(map[string]string, len(baseParams))
+		for k, v := range baseParams {
+			peerParams[k] = v
+		}
+		peerParams["local_endpoint"] = dstEP
+		peerParams["remote_endpoint"] = srcEP
+		peerParams["enable_fwd"] = dstEnableFwd
+		if dstCIDR != "" {
+			peerParams["tunnel_cidr"] = dstCIDR
+		}
+		if srcCIDR != "" {
+			peerParams["peer_inner_ip"] = strings.SplitN(srcCIDR, "/", 2)[0]
+		}
+		_ = e.Store.UpsertCommand(&models.AgentCommand{
+			ID:        security.NewID("cmd"),
+			ServerID:  t.TargetServerID,
+			Action:    action,
+			Params:    peerParams,
+			Status:    "pending",
+			CreatedAt: now,
+			UpdatedAt: now,
+		})
+	}
 
 	e.RecordEvent(models.Event{
 		Type:      "tunnel_recovery",
@@ -640,11 +797,37 @@ func (e *Engine) handleTunnelRecovery(t *models.Tunnel, policy models.RecoveryPo
 		Category:  models.FailTunnel,
 		ServerID:  t.SourceServerID,
 		TunnelID:  t.ID,
-		Message:   fmt.Sprintf("درخواست خودترمیمی تانل %s (%s) صادر شد", t.Name, action),
-		Details:   plan.Description,
+		Message:   fmt.Sprintf("درخواست خودترمیمی دوطرفه تانل %s (%s / %s) صادر شد", t.Name, action, diag.Signature),
+		Details:   diag.Summary,
 		Actor:     "self-healing-engine",
 		Simulated: t.Simulated,
 	})
+}
+
+func pairRecoveryCIDRs(raw string) (string, string) {
+	ip, ipNet, err := net.ParseCIDR(strings.TrimSpace(raw))
+	if err != nil {
+		return raw, ""
+	}
+	v4 := ip.To4()
+	if v4 == nil {
+		return raw, ""
+	}
+	ones, bits := ipNet.Mask.Size()
+	if bits != 32 || ones != 30 {
+		return raw, ""
+	}
+	base := ipNet.IP.To4()
+	h1 := fmt.Sprintf("%d.%d.%d.%d/30", base[0], base[1], base[2], base[3]+1)
+	h2 := fmt.Sprintf("%d.%d.%d.%d/30", base[0], base[1], base[2], base[3]+2)
+	switch v4[3] {
+	case base[3], base[3] + 1:
+		return h1, h2
+	case base[3] + 2:
+		return h2, h1
+	default:
+		return raw, ""
+	}
 }
 
 func (e *Engine) RecordEvent(ev models.Event) {

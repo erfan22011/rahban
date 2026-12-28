@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,6 +29,9 @@ type SnapshotState struct {
 	LoadBalancer       models.LoadBalancerConfig            `json:"load_balancer"`
 	TrafficSplit       models.TrafficSplitConfig            `json:"traffic_split"`
 	TrafficRecords     []models.TrafficRecord               `json:"traffic_records,omitempty"`
+	DismissedTunnels   map[string]bool                      `json:"dismissed_tunnels,omitempty"`
+	ServerSecrets      map[string]string                    `json:"server_secrets,omitempty"`
+	CloudflareSecrets  map[string]string                    `json:"cloudflare_secrets,omitempty"`
 	Settings           models.Settings                      `json:"settings"`
 }
 
@@ -43,7 +47,7 @@ func DefaultSettings() models.Settings {
 		MonitorNormalSec: 15,
 		MonitorFastSec:   5,
 		BackupRetention:  20,
-		RateLimitPerMin:  240,
+		RateLimitPerMin:  1200,
 		Failover: models.FailoverPolicy{
 			Enabled:              true,
 			MinIndependentChecks: 3,
@@ -162,11 +166,57 @@ func (s *Store) load() error {
 	if loaded.TrafficSplit.AffinityMode == "" {
 		loaded.TrafficSplit.AffinityMode = "flow_hash"
 	}
+	if loaded.DismissedTunnels == nil {
+		loaded.DismissedTunnels = make(map[string]bool)
+	}
+	// Restore AES-256-GCM encrypted secrets kept out of API JSON tags (json:"-").
+	for id, enc := range loaded.ServerSecrets {
+		if srv, ok := loaded.Servers[id]; ok && enc != "" {
+			srv.AuthSecretEnc = enc
+			srv.HasSecret = true
+		}
+	}
+	for id, enc := range loaded.CloudflareSecrets {
+		if acc, ok := loaded.CloudflareAccounts[id]; ok && enc != "" {
+			acc.TokenEncrypted = enc
+		}
+	}
 	s.state = loaded
 	return nil
 }
 
 func (s *Store) saveLocked() error {
+	// Sync AES-256-GCM encrypted secrets into disk-only maps so restarts NEVER wipe credentials.
+	if len(s.state.Servers) > 0 {
+		if s.state.ServerSecrets == nil {
+			s.state.ServerSecrets = make(map[string]string)
+		}
+		for id := range s.state.ServerSecrets {
+			if _, ok := s.state.Servers[id]; !ok {
+				delete(s.state.ServerSecrets, id)
+			}
+		}
+		for id, srv := range s.state.Servers {
+			if srv != nil && srv.AuthSecretEnc != "" {
+				s.state.ServerSecrets[id] = srv.AuthSecretEnc
+			}
+		}
+	}
+	if len(s.state.CloudflareAccounts) > 0 {
+		if s.state.CloudflareSecrets == nil {
+			s.state.CloudflareSecrets = make(map[string]string)
+		}
+		for id := range s.state.CloudflareSecrets {
+			if _, ok := s.state.CloudflareAccounts[id]; !ok {
+				delete(s.state.CloudflareSecrets, id)
+			}
+		}
+		for id, acc := range s.state.CloudflareAccounts {
+			if acc != nil && acc.TokenEncrypted != "" {
+				s.state.CloudflareSecrets[id] = acc.TokenEncrypted
+			}
+		}
+	}
 	data, err := json.MarshalIndent(s.state, "", "  ")
 	if err != nil {
 		return err
@@ -261,6 +311,49 @@ func (s *Store) DeleteTunnel(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.state.Tunnels, id)
+	return s.saveLocked()
+}
+
+func (s *Store) DismissTunnel(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.DismissedTunnels == nil {
+		s.state.DismissedTunnels = make(map[string]bool)
+	}
+	s.state.DismissedTunnels[id] = true
+	return s.saveLocked()
+}
+
+func (s *Store) IsTunnelDismissed(id string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.state.DismissedTunnels[id]
+}
+
+func (s *Store) ClearDismissedTunnels() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.DismissedTunnels = make(map[string]bool)
+	return s.saveLocked()
+}
+
+// ClearDismissedTunnelsPrefix removes dismissed tunnel IDs matching the given prefix.
+func (s *Store) ClearDismissedTunnelsPrefix(prefix string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.state.DismissedTunnels) == 0 {
+		return nil
+	}
+	changed := false
+	for id := range s.state.DismissedTunnels {
+		if strings.HasPrefix(id, prefix) {
+			delete(s.state.DismissedTunnels, id)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
 	return s.saveLocked()
 }
 
@@ -410,6 +503,17 @@ func (s *Store) SaveEnrollmentToken(tok *models.EnrollmentToken) error {
 	cp := *tok
 	s.state.EnrollmentTokens[tok.TokenHash] = &cp
 	return s.saveLocked()
+}
+
+func (s *Store) PeekEnrollmentToken(hash string) (*models.EnrollmentToken, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	tok, ok := s.state.EnrollmentTokens[hash]
+	if !ok || tok.Used || time.Now().UTC().After(tok.ExpiresAt) {
+		return nil, false
+	}
+	cp := *tok
+	return &cp, true
 }
 
 func (s *Store) ConsumeEnrollmentToken(hash, serverID string) (*models.EnrollmentToken, bool) {

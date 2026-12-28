@@ -40,7 +40,7 @@ func SelectStandbyForTunnel(failed *models.Tunnel, all []*models.Tunnel) *models
 	failedPorts := strings.TrimSpace(failed.Ports)
 
 	for _, t := range all {
-		if t.ID == failed.ID || t.Disabled || t.Status != models.TunnelHealthy {
+		if t.ID == failed.ID || t.Disabled || t.Discovered || t.Status != models.TunnelHealthy {
 			continue
 		}
 		if t.SourceServerID != failed.SourceServerID {

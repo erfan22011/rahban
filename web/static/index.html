@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <title>Rahban (راهبان) | پلتفرم هوشمند مدیریت زیرساخت و خودترمیمی</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20261228u6" />
 </head>
 <body>
   <div id="login-overlay" class="login-overlay hidden">
@@ -32,7 +32,7 @@
       </div>
       <nav id="nav">
         <button data-tab="overview" class="active"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg><span class="nav-label">نمای کلی</span></button>
-        <button data-tab="monitoring"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span class="nav-label">مانیتورینگ و تعویض تانل</span></button>
+        <button data-tab="monitoring"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span class="nav-label">مانیتورینگ</span></button>
         <button data-tab="servers"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg><span class="nav-label">سرورها</span></button>
         <button data-tab="tunnels"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span class="nav-label">تانل‌ها</span></button>
         <button data-tab="topology"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span class="nav-label">توپولوژی شبکه</span></button>
@@ -46,13 +46,13 @@
         <div class="quick-toggles">
           <button class="btn" id="btn-theme-toggle" type="button">روشن</button>
           <button class="btn" id="btn-lang-toggle" type="button">EN</button>
+          <button class="btn" id="btn-tz-toggle" type="button" title="Timezone">تهران</button>
+          <button class="btn" id="btn-cal-toggle" type="button" title="Calendar">شمسی</button>
         </div>
-        <div class="quick-toggles" style="margin-top:6px;">
-          <button class="btn btn-sm" id="btn-tz-toggle" type="button" title="Timezone">تهران (IRST)</button>
-          <button class="btn btn-sm" id="btn-cal-toggle" type="button" title="Calendar">شمسی</button>
+        <div class="sidebar-status-row">
+          <div id="sim-badge" class="pill pill-ok" style="font-size:10px;padding:2px 8px;">Live</div>
+          <div id="ws-status" class="ws-dot">در حال اتصال...</div>
         </div>
-        <div id="sim-badge" class="pill pill-warn">حالت شبیه‌سازی</div>
-        <div id="ws-status" class="ws-dot">در حال اتصال...</div>
       </div>
     </aside>
 
@@ -94,79 +94,44 @@
           <div class="card-head">
             <div style="display:flex;align-items:center;gap:10px;">
               <span class="pulse-dot"></span>
-              <h3 id="mon-title" style="margin:0;">مانیتورینگ زنده و مقایسه گرافیکی تانل‌ها</h3>
+              <h3 id="mon-title" style="margin:0;">مانیتورینگ زنده تانل‌ها</h3>
             </div>
-            <button class="btn btn-primary" id="btn-run-benchmark" type="button">اجرای تست همه تانل‌ها</button>
+            <button class="btn btn-primary" id="btn-run-benchmark" type="button">اجرای تست تانل‌های راهبان</button>
           </div>
-          <p class="muted" id="mon-summary" style="margin-bottom:14px;">روی هر کارت تانل کلیک کنید تا مقادیر آن برای ویرایش و پیش‌تست انتخاب شود.</p>
+          <p class="muted" id="mon-summary" style="margin-bottom:14px;">پایش لحظه‌ای کیفیت، ترافیک عبوری و زمان قطعی/وصلی تانل‌های مدیریت‌شده توسط راهبان.</p>
           <div class="gauge-grid" id="mon-gauges"></div>
           <div class="grid-2">
             <div>
               <div class="muted" style="margin-bottom:6px;font-weight:600;display:flex;align-items:center;gap:6px;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-                <span>Live Throughput (Mbps)</span>
+                <span>ترافیک زنده (Mbps)</span>
               </div>
               <svg id="mon-thr-svg" viewBox="0 0 420 150" dir="ltr" class="sparkline-svg" style="height:150px;"></svg>
             </div>
             <div>
               <div class="muted" style="margin-bottom:6px;font-weight:600;display:flex;align-items:center;gap:6px;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                <span>Live Latency (ms)</span>
+                <span>تأخیر زنده (ms)</span>
               </div>
               <svg id="mon-lat-svg" viewBox="0 0 420 150" dir="ltr" class="sparkline-svg" style="height:150px;"></svg>
             </div>
           </div>
-        </div>
-        <div class="card">
-          <h3 id="mon-global-title">ویرایش مقادیر، پیش‌تست و اعمال تانل روی همه سرورها</h3>
-          <form id="global-tunnel-form" class="stack-form">
-            <div class="grid-3">
-              <div class="field-group">
-                <label>۱. نوع تانل (Tunnel Family)</label>
-                <select id="gt-family"></select>
+          <div class="mon-tl-grid" id="mon-status-timeline">
+            <div class="mon-tl-box">
+              <div class="mon-tl-title">
+                <span>وضعیت و تاریخچه قطعی / وصلی سرورها</span>
+                <span class="pill pill-info" id="mon-tl-srv-count">0</span>
               </div>
-              <div class="field-group">
-                <label>۲. ترنسپورت / پروتکل مربوطه</label>
-                <select name="tunnel_type" id="gt-type"></select>
-              </div>
-              <div class="field-group">
-                <label>یا انتخاب تانل فعال / کشف‌شده</label>
-                <select name="tunnel_id" id="global-tunnel-select"></select>
-              </div>
+              <div id="mon-tl-servers"></div>
             </div>
-            <div class="grid-2" style="margin-top:8px;">
-              <div class="field-group">
-                <label>Local Endpoint (آدرس لوکال تانل)</label>
-                <input name="local_endpoint" id="gt-local" placeholder="10.237.44.1 / 198.51.100.10:9876" />
+            <div class="mon-tl-box">
+              <div class="mon-tl-title">
+                <span>وضعیت و تاریخچه قطعی / وصلی تانل‌های راهبان</span>
+                <span class="pill pill-info" id="mon-tl-tun-count">0</span>
               </div>
-              <div class="field-group">
-                <label>Remote Endpoint (آدرس ریموت تانل)</label>
-                <input name="remote_endpoint" id="gt-remote" placeholder="10.237.44.2 / 203.0.113.20:9876" />
-              </div>
-              <div class="field-group">
-                <label>Interface / Service</label>
-                <input name="interface_name" id="gt-iface" placeholder="gre1 / wg0 / xray-rev-9876.service" />
-              </div>
-              <div class="field-group">
-                <label>Routing / CIDR</label>
-                <input name="routing_deps" id="gt-routes" placeholder="10.237.44.0/30" />
-              </div>
-              <div class="field-group">
-                <label>Tunnel Ports (پورت‌های تانل)</label>
-                <input name="ports" id="gt-ports" placeholder="3080, 8443, 443" />
-              </div>
+              <div id="mon-tl-tunnels"></div>
             </div>
-            <div class="form-row" style="margin-top:8px;">
-              <button class="btn" type="button" id="btn-generate-tunnel" style="display:inline-flex;align-items:center;gap:6px;">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                <span>تولید خودکار مقادیر (Generate)</span>
-              </button>
-              <button class="btn" type="button" id="btn-test-global-tunnel">۱. پیش‌تست واقعی با این مقادیر</button>
-              <button class="btn btn-primary hidden" type="submit" id="btn-apply-global-tunnel">۲. تأیید و اعمال روی همه سرورها</button>
-            </div>
-          </form>
-          <div class="route-preview-box hidden" id="global-tunnel-preview"></div>
-          <p class="muted" id="global-tunnel-result" style="margin-top:8px;"></p>
+          </div>
         </div>
       </section>
 
@@ -182,18 +147,19 @@
               <div class="field-group"><label>نام سرور</label><input name="name" id="srv-name" placeholder="IR-Node-02" required /></div>
               <div class="field-group"><label>آدرس IP</label><input name="ip" id="srv-ip" placeholder="198.51.100.10" required /></div>
               <div class="field-group"><label>پورت SSH</label><input name="ssh_port" id="srv-port" type="number" value="22" min="1" max="65535" /></div>
+              <div class="field-group"><label>نام کاربری SSH</label><input name="ssh_user" id="srv-user" placeholder="root" value="root" required /></div>
               <div class="field-group"><label>موقعیت سرور</label>
                 <select name="location" id="srv-location">
                   <option value="iran">ایران (Iran)</option>
                   <option value="foreign">خارج (Foreign)</option>
                 </select>
               </div>
-              <div class="field-group"><label>نقش</label>
+              <div class="field-group"><label>نقش سرور</label>
                 <select name="role" id="srv-role">
-                  <option value="primary">Primary</option>
-                  <option value="standby">Standby</option>
-                  <option value="transit">Transit</option>
-                  <option value="edge">Edge</option>
+                  <option value="primary">اصلی — ورودی ترافیک کاربران</option>
+                  <option value="standby">پشتیبان — جایگزین خودکار</option>
+                  <option value="transit">واسط / خارج — مسیر عبور ترافیک</option>
+                  <option value="edge">لبه شبکه — توزیع‌کننده</option>
                 </select>
               </div>
               <div class="field-group"><label>تانل پیش‌فرض</label>
@@ -252,7 +218,6 @@
       <section id="tab-tunnels" class="tab">
         <div class="subtabs" data-subtab-group="tunnels">
           <button class="subtab active" type="button" data-subtab="tun-active">تانل‌های فعال</button>
-          <button class="subtab" type="button" data-subtab="tun-create">ساخت همزمان</button>
           <button class="subtab" type="button" data-subtab="tun-split">تفکیک و چرخش</button>
           <button class="subtab" type="button" data-subtab="tun-audit">ممیزی ترافیک</button>
           <button class="subtab" type="button" data-subtab="tun-opt">BBR و 3X-UI</button>
@@ -270,104 +235,29 @@
           </div>
           <p class="muted" id="best-tunnel-text" style="font-size:13px;">در حال تحلیل تانل‌ها...</p>
         </div>
-        <div class="card">
-          <div class="card-head">
-            <h3 style="margin:0;">تانل‌های فعال و مدیریت مسیر</h3>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <button class="btn btn-sm" id="btn-discover-tunnels" type="button">شناسایی خودکار تانل‌های فعلی</button>
-              <span class="pill pill-info" id="tunnel-count-pill">0</span>
+        <div class="card" style="background:transparent;border:none;padding:0;box-shadow:none;">
+          <div class="tun-toolbar">
+            <div>
+              <h3 style="margin:0;display:flex;align-items:center;gap:8px;">
+                <span>تانل‌های فعال و مدیریت مسیر</span>
+                <span class="pill pill-info" id="tunnel-count-pill">0</span>
+              </h3>
+              <p class="muted" id="discover-tunnels-msg" style="margin:3px 0 0;font-size:12px;">مدیریت مدرن تانل‌ها، نمایش پورت‌ها و تست واقعی بین سرورها در یک نگاه.</p>
+            </div>
+            <div class="tun-toolbar-actions">
+              <label class="checkbox-row" style="margin:0;font-size:12px;padding:5px 10px;border-radius:10px;background:var(--surface);border:1px solid var(--border);" title="اگر خاموش باشد تانل‌های قبلی/غیرراهبان شناسایی و نمایش داده نمی‌شوند">
+                <input type="checkbox" id="toggle-discover-ext" />
+                <span>تانل‌های قبلی</span>
+              </label>
+              <button class="btn btn-sm" id="btn-discover-tunnels" type="button">اسکن</button>
+              <button class="btn btn-sm" id="btn-open-commands-modal" type="button" style="display:inline-flex;align-items:center;gap:6px;">
+                <span>دستورات ایجنت</span>
+                <span class="pill pill-info" id="commands-count-pill">0</span>
+              </button>
+              <button class="btn btn-sm btn-primary" id="btn-open-tunnel-wizard" type="button">+ افزودن / تست تانل</button>
             </div>
           </div>
-          <p class="muted" id="discover-tunnels-msg" style="margin-bottom:10px;font-size:12px;">اسکن فقط‌خواندنی (read-only) اینترفیس‌ها و سرویس‌های تانل قبلی سرور — بدون تغییر پیکربندی‌های موجود.</p>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>نام</th><th>پروتکل</th><th>وضعیت</th><th>ترافیک زنده</th><th>امتیاز</th><th>Latency / Jitter / Loss</th><th>عملیات</th>
-                </tr>
-              </thead>
-              <tbody id="tunnels-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-        <div class="card" id="tunnel-edit-card" style="display:none;margin-top:14px;">
-          <div class="card-head">
-            <h3 style="margin:0;">ویرایش تانل، پورت‌ها و مقادیر</h3>
-            <button class="btn btn-sm" type="button" id="btn-cancel-tun-edit">بستن</button>
-          </div>
-          <form id="tunnel-edit-form" class="stack-form">
-            <input type="hidden" name="id" id="te-id" />
-            <div class="grid-3">
-              <div class="field-group"><label>نام تانل</label><input name="name" id="te-name" required /></div>
-              <div class="field-group"><label>نوع / ترنسپورت</label><input name="type" id="te-type" placeholder="backhaul_rev / gre / wireguard" /></div>
-              <div class="field-group"><label>اینترفیس / سرویس</label><input name="interface_name" id="te-iface" /></div>
-              <div class="field-group"><label>پورت تانل (یکتا)</label><input name="tunnel_port" id="te-tun-port" type="number" min="0" max="65535" /></div>
-              <div class="field-group"><label>پورت‌های کانفیگ (جدا شده با کاما)</label><input name="ports" id="te-ports" placeholder="443,2087" /></div>
-              <div class="field-group"><label>گروه Failover</label><input name="failover_group" id="te-group" /></div>
-              <div class="field-group"><label>Local Endpoint</label><input name="local_endpoint" id="te-local-ep" /></div>
-              <div class="field-group"><label>Remote Endpoint</label><input name="remote_endpoint" id="te-remote-ep" /></div>
-              <div class="field-group"><label>اولویت (کمتر = بالاتر)</label><input name="priority" id="te-priority" type="number" min="0" max="99" /></div>
-            </div>
-            <div class="form-row" style="margin-top:8px;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-              <div style="display:flex;gap:14px;flex-wrap:wrap;">
-                <label class="checkbox-row"><input type="checkbox" id="te-auto-heal" /> خودترمیمی فعال</label>
-                <label class="checkbox-row"><input type="checkbox" id="te-apply" checked /> اعمال واقعی روی ایجنت سرور</label>
-              </div>
-              <button class="btn btn-primary btn-sm" type="submit">ذخیره و اعمال</button>
-            </div>
-            <p class="muted" id="te-msg" style="margin-top:6px;font-size:12px;"></p>
-          </form>
-        </div>
-        <div class="card" id="agent-commands-card" style="margin-top:14px;">
-          <div class="card-head">
-            <h3 style="margin:0;">صف و نتیجه واقعی دستورات ایجنت</h3>
-            <span class="pill pill-info" id="commands-count-pill">0</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>دستور</th><th>سرور</th><th>وضعیت</th><th>نتیجه واقعی / خطا</th><th>زمان</th></tr>
-              </thead>
-              <tbody id="commands-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-        </div>
-        <div class="subpanel" id="sub-tun-create">
-        <div class="card" id="concurrent-tunnel-card">
-          <div class="card-head">
-            <div style="display:flex;align-items:center;gap:8px;">
-              <div class="kpi-icon indigo">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-              </div>
-              <h3 style="margin:0;">ساخت همزمان تانل اصلی / جایگزین (پورت کانفیگ مشترک)</h3>
-            </div>
-          </div>
-          <p class="muted" style="margin-bottom:10px;font-size:12px;">برای هر سرور می‌توانید چند تانل همزمان با پورت تانل متفاوت و پورت کانفیگ یکسان بسازید تا در صورت اختلال، جایگزین فوراً فعال شود.</p>
-          <form id="concurrent-tunnel-form" class="stack-form">
-            <div class="grid-3">
-              <div class="field-group"><label>نام تانل</label><input name="name" placeholder="مثلاً BH-Standby-02" required /></div>
-              <div class="field-group"><label>سرور مبدا</label><select name="source_server_id" id="ct-src-server" required></select></div>
-              <div class="field-group"><label>سرور مقصد</label><select name="target_server_id" id="ct-dst-server" required></select></div>
-              <div class="field-group"><label>نوع تانل</label><select id="ct-family"></select></div>
-              <div class="field-group"><label>پروتکل / ترنسپورت</label><select name="type" id="ct-type" required></select></div>
-              <div class="field-group"><label>پورت تانل (یکتا روی سرور)</label><input name="tunnel_port" type="number" min="1" max="65535" placeholder="3081" required /></div>
-              <div class="field-group"><label>پورت‌های کانفیگ مشترک</label><input name="ports" placeholder="443,2087" /></div>
-              <div class="field-group"><label>گروه Failover</label><input name="failover_group" placeholder="main-443" /></div>
-              <div class="field-group"><label>اولویت (کمتر = بالاتر)</label><input name="priority" type="number" min="1" max="99" value="10" /></div>
-              <div class="field-group"><label>اینترفیس / سرویس</label><input name="interface_name" placeholder="bh-tcpmux2" /></div>
-            </div>
-            <div class="form-row" style="margin-top:6px;margin-bottom:0;justify-content:space-between;">
-              <label class="checkbox-row"><input type="checkbox" name="is_backup" checked /> تانل جایگزین (Standby)</label>
-              <button class="btn btn-primary btn-sm" type="submit">افزودن تانل همزمان</button>
-            </div>
-          </form>
-          <p class="muted" id="ct-msg" style="margin-top:8px;font-size:12px;"></p>
-          <div class="form-row" style="margin-top:10px;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-sm" type="button" id="btn-bh-plan">تولید کانفیگ واقعی Backhaul (Server + Client)</button>
-            <button class="btn btn-primary btn-sm" type="button" id="btn-bh-deploy">استقرار و بررسی Backhaul</button>
-          </div>
-          <pre id="bh-plan-output" dir="ltr" class="muted" style="display:none;margin-top:10px;background:rgba(15,23,42,0.55);padding:12px;border-radius:10px;font-size:11px;overflow:auto;max-height:260px;"></pre>
+          <div id="tunnels-grid" class="tunnels-grid"></div>
         </div>
         </div>
         <div class="subpanel" id="sub-tun-split">
@@ -419,16 +309,19 @@
               <h3 style="margin:0;">ممیزی مصرف ترافیک واقعی، سربار تانل و ضریب دیتاسنتر</h3>
             </div>
             <form id="traffic-audit-form" class="form-row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-              <select name="server_id" id="ta-server-select" style="min-width:170px;" required></select>
-              <input name="real_payload_gb" type="number" step="0.01" min="0" placeholder="Real Payload (GB)" style="width:140px;" required />
-              <input name="tunnel_raw_gb" type="number" step="0.01" min="0" placeholder="Tunnel Raw (GB)" style="width:140px;" required />
-              <input name="datacenter_billed_gb" type="number" step="0.01" min="0" placeholder="DC Billed (GB)" style="width:140px;" />
-              <input name="notes" placeholder="Notes (optional)" style="flex:1;min-width:120px;" />
+              <select name="server_id" id="ta-server-select" style="min-width:165px;" required></select>
+              <select name="tunnel_id" id="ta-tunnel-select" style="min-width:165px;">
+                <option value="">همه / سطح سرور</option>
+              </select>
+              <input name="real_payload_gb" type="number" step="0.01" min="0" placeholder="Real Payload (GB)" style="width:135px;" required />
+              <input name="tunnel_raw_gb" type="number" step="0.01" min="0" placeholder="Tunnel Raw (GB)" style="width:135px;" required />
+              <input name="datacenter_billed_gb" type="number" step="0.01" min="0" placeholder="DC Billed (GB)" style="width:135px;" />
+              <input name="notes" placeholder="Notes (optional)" style="flex:1;min-width:110px;" />
               <button class="btn btn-primary btn-sm" type="submit" id="ta-submit-btn">ثبت و محاسبه</button>
             </form>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>سرور</th><th>Real (GB)</th><th>Tunnel Raw (GB)</th><th>Overhead</th><th>DC Billed (GB)</th><th>ضریب</th><th>وضعیت</th></tr></thead>
+                <thead><tr><th>سرور / تانل</th><th>Real (GB)</th><th>Tunnel Raw (GB)</th><th>Overhead</th><th>DC Billed (GB)</th><th>ضریب</th><th>درصد ضریب</th><th>وضعیت</th></tr></thead>
                 <tbody id="ta-tbody"></tbody>
               </table>
             </div>
@@ -497,7 +390,7 @@
         <div class="card">
           <div class="card-head">
             <h3>گراف پویای توپولوژی شبکه</h3>
-            <span class="muted">سبز: سالم | نارنجی: تضعیف‌شده | قرمز: قطع | خط‌چین: مسیر پشتیبان</span>
+            <span class="muted">سبز: اصلی سالم | بنفش: همزمان | نارنجی خط‌چین: پشتیبان | قرمز: قطع | نقاط متحرک: بسته‌های آپلود/دانلود</span>
           </div>
           <svg id="topology-svg" viewBox="0 0 820 390" dir="ltr" class="topology-canvas"></svg>
           <div id="topology-legend" class="muted" style="margin-top:8px"></div>
@@ -626,6 +519,19 @@
             <h3>مدیریت پشتیبان‌گیری رمزنگاری‌شده (AES-256-GCM + SHA-256)</h3>
             <button class="btn btn-primary" id="btn-create-backup">+ ایجاد Snapshot جدید</button>
           </div>
+          <div class="list-toolbar">
+            <div class="day-pills" id="bkp-day-filters">
+              <button class="day-pill active" type="button" data-bkp-day="all">همه (۱۰ اخیر)</button>
+              <button class="day-pill" type="button" data-bkp-day="0">امروز</button>
+              <button class="day-pill" type="button" data-bkp-day="1">دیروز</button>
+              <button class="day-pill" type="button" data-bkp-day="2">پریروز</button>
+            </div>
+            <div class="count-modal-ctrl">
+              <input type="number" id="bkp-modal-count" min="1" max="500" value="100" title="تعداد بکاپ‌ها" />
+              <button class="btn btn-sm" type="button" id="btn-open-bkp-modal">نمایش تعداد در مودال</button>
+            </div>
+          </div>
+          <p class="muted" id="bkp-summary-line" style="margin-bottom:8px;font-size:11.5px;"></p>
           <div class="table-wrap">
             <table>
               <thead>
@@ -639,7 +545,23 @@
 
       <section id="tab-events" class="tab">
         <div class="card">
-          <h3>رویدادها، هشدارها و گزارش خودترمیمی</h3>
+          <div class="card-head">
+            <h3>رویدادها، هشدارها و گزارش خودترمیمی</h3>
+            <span class="pill pill-info" id="events-count-pill">10 اخیر</span>
+          </div>
+          <div class="list-toolbar">
+            <div class="day-pills" id="ev-day-filters">
+              <button class="day-pill active" type="button" data-ev-day="all">همه (۱۰ اخیر)</button>
+              <button class="day-pill" type="button" data-ev-day="0">امروز</button>
+              <button class="day-pill" type="button" data-ev-day="1">دیروز</button>
+              <button class="day-pill" type="button" data-ev-day="2">پریروز</button>
+            </div>
+            <div class="count-modal-ctrl">
+              <input type="number" id="ev-modal-count" min="1" max="500" value="100" title="تعداد رویدادها" />
+              <button class="btn btn-sm" type="button" id="btn-open-ev-modal">نمایش تعداد در مودال</button>
+            </div>
+          </div>
+          <p class="muted" id="ev-summary-line" style="margin-bottom:8px;font-size:11.5px;"></p>
           <div id="events-list"></div>
         </div>
       </section>
@@ -762,6 +684,194 @@
       </section>
     </main>
   </div>
-  <script src="app.js"></script>
+  <div id="tunnel-wizard-modal" class="rahban-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="tw-modal-title">
+    <div class="rahban-modal">
+      <div class="rahban-modal-head">
+        <h3 id="tw-modal-title">افزودن، همزمان‌سازی و پشتیبان تانل</h3>
+        <button class="btn btn-sm" type="button" id="btn-close-tunnel-wizard">بستن ×</button>
+      </div>
+      <div class="rahban-modal-body">
+        <div class="modal-tabs" id="tw-modal-tabs">
+          <button class="modal-tab active" type="button" data-tw-tab="new">ساخت تانل جدید</button>
+          <button class="modal-tab" type="button" data-tw-tab="concurrent">ساخت تانل همزمان</button>
+          <button class="modal-tab" type="button" data-tw-tab="backup">ساخت تانل پشتیبان</button>
+        </div>
+
+        <div class="modal-tab-panel active" id="tw-panel-new">
+          <form id="global-tunnel-form" class="stack-form">
+            <div class="grid-3">
+              <div class="field-group">
+                <label>۱. نوع تانل</label>
+                <select id="gt-family"></select>
+              </div>
+              <div class="field-group">
+                <label>۲. ترنسپورت / پروتکل مربوطه</label>
+                <select name="tunnel_type" id="gt-type"></select>
+              </div>
+              <div class="field-group">
+                <label>یا انتخاب تانل فعال موجود</label>
+                <select name="tunnel_id" id="global-tunnel-select"></select>
+              </div>
+            </div>
+            <div class="grid-2" style="margin-top:8px;">
+              <div class="field-group">
+                <label>سرور مبدا / ایران</label>
+                <select name="source_server_id" id="gt-src-server"></select>
+              </div>
+              <div class="field-group">
+                <label>سرور مقصد / خارج</label>
+                <select name="target_server_id" id="gt-dst-server"></select>
+              </div>
+              <div class="field-group">
+                <label>Local Endpoint</label>
+                <input name="local_endpoint" id="gt-local" placeholder="10.237.44.1 / 198.51.100.10:3080" />
+              </div>
+              <div class="field-group">
+                <label>Remote Endpoint</label>
+                <input name="remote_endpoint" id="gt-remote" placeholder="10.237.44.2 / 203.0.113.20:3080" />
+              </div>
+              <div class="field-group">
+                <label>Interface / Service</label>
+                <input name="interface_name" id="gt-iface" placeholder="gre5 / bh-tcpmux2" />
+              </div>
+              <div class="field-group">
+                <label>Routing / CIDR</label>
+                <input name="routing_deps" id="gt-routes" placeholder="10.239.20.0/30" />
+              </div>
+              <div class="field-group">
+                <label>Forward Ports (پورت‌های کانفیگ)</label>
+                <input name="ports" id="gt-ports" placeholder="7898, 443, 8443" />
+              </div>
+            </div>
+            <div class="form-row" style="margin-top:12px;flex-wrap:wrap;gap:8px;">
+              <button class="btn" type="button" id="btn-generate-tunnel" style="display:inline-flex;align-items:center;gap:6px;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span>تولید خودکار مقادیر</span>
+              </button>
+              <button class="btn" type="button" id="btn-probe-matrix" style="display:inline-flex;align-items:center;gap:6px;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                <span>تست و مقایسه همه تانل‌ها</span>
+              </button>
+              <button class="btn" type="button" id="btn-test-global-tunnel">۱. پیش‌تست واقعی با این مقادیر</button>
+              <button class="btn btn-primary hidden" type="submit" id="btn-apply-global-tunnel">۲. تأیید و ساخت تانل</button>
+            </div>
+          </form>
+          <div class="route-preview-box hidden" id="probe-matrix-results" style="margin-top:12px;"></div>
+          <div class="route-preview-box hidden" id="global-tunnel-preview" style="margin-top:10px;"></div>
+          <p class="muted" id="global-tunnel-result" style="margin-top:10px;"></p>
+        </div>
+
+        <div class="modal-tab-panel" id="tw-panel-concurrent">
+          <p class="muted" style="margin-bottom:10px;font-size:12px;">برای هر سرور می‌توانید چند تانل همزمان با پورت تانل متفاوت و پورت کانفیگ مشترک بسازید تا تانل‌ها موازی فعال باشند.</p>
+          <form id="concurrent-tunnel-form" class="stack-form">
+            <div class="grid-3">
+              <div class="field-group"><label>نام تانل</label><input name="name" placeholder="مثلاً BH-Conc-02" required /></div>
+              <div class="field-group"><label>سرور مبدا</label><select name="source_server_id" id="ct-src-server" required></select></div>
+              <div class="field-group"><label>سرور مقصد</label><select name="target_server_id" id="ct-dst-server" required></select></div>
+              <div class="field-group"><label>نوع تانل</label><select id="ct-family"></select></div>
+              <div class="field-group"><label>پروتکل / ترنسپورت</label><select name="type" id="ct-type" required></select></div>
+              <div class="field-group"><label>پورت تانل (یکتا روی سرور)</label><input name="tunnel_port" type="number" min="1" max="65535" placeholder="3081" required /></div>
+              <div class="field-group"><label>پورت‌های کانفیگ مشترک</label><input name="ports" placeholder="443,2087" /></div>
+              <div class="field-group"><label>گروه Failover</label><input name="failover_group" placeholder="main-443" /></div>
+              <div class="field-group"><label>اولویت (کمتر = بالاتر)</label><input name="priority" type="number" min="1" max="99" value="10" /></div>
+              <div class="field-group"><label>اینترفیس / سرویس</label><input name="interface_name" placeholder="bh-tcpmux2" /></div>
+            </div>
+            <div class="form-row" style="margin-top:8px;margin-bottom:0;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+              <label class="checkbox-row"><input type="checkbox" name="is_backup" /> ثبت به‌عنوان تانل جایگزین (Standby)</label>
+              <button class="btn btn-primary btn-sm" type="submit">افزودن تانل همزمان</button>
+            </div>
+          </form>
+          <p class="muted" id="ct-msg" style="margin-top:8px;font-size:12px;"></p>
+          <div class="form-row" style="margin-top:10px;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm" type="button" id="btn-bh-plan">تولید کانفیگ واقعی Backhaul</button>
+            <button class="btn btn-primary btn-sm" type="button" id="btn-bh-deploy">استقرار و بررسی Backhaul</button>
+          </div>
+          <pre id="bh-plan-output" dir="ltr" style="display:none;margin-top:10px;background:#0f172a;color:#e2e8f0;padding:12px;border-radius:10px;font-size:11.5px;overflow:auto;max-height:260px;line-height:1.5;border:1px solid var(--border);"></pre>
+        </div>
+
+        <div class="modal-tab-panel" id="tw-panel-backup">
+          <p class="muted" style="margin-bottom:10px;font-size:12px;">یک تانل اصلی را انتخاب کنید تا تانل پشتیبان (Standby) با همان سرورها و پورت‌های کانفیگ و پورت تانل یکتا ساخته شود و در صورت اختلال خودکار جایگزین شود.</p>
+          <form id="backup-tunnel-form" class="stack-form">
+            <div class="grid-3">
+              <div class="field-group"><label>تانل اصلی (مرجع)</label><select id="bt-primary-select" required></select></div>
+              <div class="field-group"><label>نام تانل پشتیبان</label><input name="name" id="bt-name" placeholder="مثلاً Standby-02" required /></div>
+              <div class="field-group"><label>پورت تانل یکتا</label><input name="tunnel_port" id="bt-tun-port" type="number" min="1" max="65535" placeholder="3091" required /></div>
+              <div class="field-group"><label>نوع تانل</label><select id="bt-family"></select></div>
+              <div class="field-group"><label>پروتکل / ترنسپورت</label><select name="type" id="bt-type" required></select></div>
+              <div class="field-group"><label>اینترفیس / سرویس</label><input name="interface_name" id="bt-iface" placeholder="bh-backup1" /></div>
+              <div class="field-group"><label>پورت‌های کانفیگ (مشترک)</label><input name="ports" id="bt-ports" placeholder="443,2087" /></div>
+              <div class="field-group"><label>گروه Failover</label><input name="failover_group" id="bt-group" placeholder="main-443" /></div>
+              <div class="field-group"><label>اولویت (کمتر = بالاتر)</label><input name="priority" id="bt-priority" type="number" min="1" max="99" value="20" /></div>
+            </div>
+            <div class="form-row" style="margin-top:8px;justify-content:flex-end;">
+              <button class="btn btn-primary btn-sm" type="submit">ساخت تانل پشتیبان واقعی</button>
+            </div>
+          </form>
+          <p class="muted" id="bt-msg" style="margin-top:8px;font-size:12px;"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="tunnel-edit-modal" class="rahban-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="te-modal-title">
+    <div class="rahban-modal">
+      <div class="rahban-modal-head">
+        <h3 id="te-modal-title">ویرایش تانل، پورت‌ها و تغییر پروتکل</h3>
+        <button class="btn btn-sm" type="button" id="btn-cancel-tun-edit">بستن ×</button>
+      </div>
+      <div class="rahban-modal-body">
+        <form id="tunnel-edit-form" class="stack-form">
+          <input type="hidden" name="id" id="te-id" />
+          <div class="grid-3">
+            <div class="field-group"><label>نام تانل</label><input name="name" id="te-name" required /></div>
+            <div class="field-group"><label>نوع تانل</label><select id="te-family"></select></div>
+            <div class="field-group"><label>پروتکل / ترنسپورت</label><select name="type" id="te-type" required></select></div>
+            <div class="field-group"><label>اینترفیس / سرویس</label><input name="interface_name" id="te-iface" /></div>
+            <div class="field-group"><label>پورت تانل (یکتا)</label><input name="tunnel_port" id="te-tun-port" type="number" min="0" max="65535" /></div>
+            <div class="field-group"><label>پورت‌های کانفیگ (جدا شده با کاما)</label><input name="ports" id="te-ports" placeholder="443,2087" /></div>
+            <div class="field-group"><label>گروه Failover</label><input name="failover_group" id="te-group" /></div>
+            <div class="field-group"><label>Local Endpoint</label><input name="local_endpoint" id="te-local-ep" /></div>
+            <div class="field-group"><label>Remote Endpoint</label><input name="remote_endpoint" id="te-remote-ep" /></div>
+            <div class="field-group"><label>اولویت (کمتر = بالاتر)</label><input name="priority" id="te-priority" type="number" min="0" max="99" /></div>
+          </div>
+          <div class="form-row" style="margin-top:10px;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;gap:14px;flex-wrap:wrap;">
+              <label class="checkbox-row"><input type="checkbox" id="te-auto-heal" /> خودترمیمی فعال</label>
+              <label class="checkbox-row"><input type="checkbox" id="te-apply" checked /> اعمال واقعی روی ایجنت سرور</label>
+            </div>
+            <button class="btn btn-primary btn-sm" type="submit">ذخیره و اعمال</button>
+          </div>
+          <p class="muted" id="te-msg" style="margin-top:6px;font-size:12px;"></p>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div id="agent-commands-modal" class="rahban-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cmd-modal-title">
+    <div class="rahban-modal">
+      <div class="rahban-modal-head">
+        <h3 id="cmd-modal-title">صف و نتیجه واقعی دستورات ایجنت</h3>
+        <button class="btn btn-sm" type="button" id="btn-close-commands-modal">بستن ×</button>
+      </div>
+      <div class="rahban-modal-body">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>دستور</th><th>سرور</th><th>وضعیت</th><th>نتیجه واقعی / خطا</th><th>زمان</th></tr>
+            </thead>
+            <tbody id="commands-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="records-viewer-modal" class="rahban-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rvm-title">
+    <div class="rahban-modal">
+      <div class="rahban-modal-head">
+        <h3 id="rvm-title">نمایش رکوردها</h3>
+        <button class="btn btn-sm" type="button" id="btn-close-rvm">بستن ×</button>
+      </div>
+      <div class="rahban-modal-body" id="rvm-body"></div>
+    </div>
+  </div>
+  <script src="app.js?v=20261228u9"></script>
 </body>
 </html>

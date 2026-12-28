@@ -52,6 +52,12 @@ const (
 	TunnelBackhaulAnyTLS  TunnelType = "backhaul_anytls"
 	TunnelBackhaulTUN     TunnelType = "backhaul_tun"
 	TunnelBackhaulXtcpmux TunnelType = "backhaul_xtcpmux"
+	TunnelBackhaulIPXICMP TunnelType = "backhaul_ipx_icmp"
+	TunnelBackhaulIPXGRE  TunnelType = "backhaul_ipx_gre"
+	TunnelBackhaulIPXIPIP TunnelType = "backhaul_ipx_ipip"
+	TunnelBackhaulIPXUDP  TunnelType = "backhaul_ipx_udp"
+	TunnelBackhaulIPXTCP  TunnelType = "backhaul_ipx_tcp"
+	TunnelBackhaulIPXBIP  TunnelType = "backhaul_ipx_bip"
 	TunnelIPXICMP         TunnelType = "ipx_icmp"
 	TunnelIPXBIP          TunnelType = "ipx_bip"
 	TunnelRathole         TunnelType = "rathole"
@@ -97,6 +103,7 @@ type Server struct {
 	Name            string         `json:"name"`
 	IP              string         `json:"ip"`
 	SSHPort         int            `json:"ssh_port"`
+	SSHUser         string         `json:"ssh_user,omitempty"`
 	Role            ServerRole     `json:"role"`
 	Status          ServerStatus   `json:"status"`
 	OS              string         `json:"os"`
@@ -193,6 +200,7 @@ type Tunnel struct {
 	LastHandshake   time.Time    `json:"last_handshake,omitempty"`
 	LastVerified    time.Time    `json:"last_verified"`
 	FailureReason   string       `json:"failure_reason,omitempty"`
+	Discovered      bool         `json:"discovered,omitempty"` // True for pre-existing tunnels discovered read-only on server
 	Simulated       bool         `json:"simulated"`
 	Score           float64      `json:"score"`
 }
@@ -315,13 +323,14 @@ type Event struct {
 
 // EnrollmentToken is a short-lived one-time token for secure Agent mTLS enrollment.
 type EnrollmentToken struct {
-	TokenHash string    `json:"token_hash"`
+	TokenHash string     `json:"token_hash"`
+	ServerID  string     `json:"server_id,omitempty"` // Pre-registered server ID to bind on enroll (prevents duplicates)
 	Role      ServerRole `json:"role"`
-	Label     string    `json:"label"`
-	ExpiresAt time.Time `json:"expires_at"`
-	Used      bool      `json:"used"`
-	UsedBy    string    `json:"used_by,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
+	Label     string     `json:"label"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	Used      bool       `json:"used"`
+	UsedBy    string     `json:"used_by,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 // IssuedCertificate tracks issued Agent certificates for revocation/CRL checks.
@@ -352,12 +361,13 @@ type AuditLog struct {
 
 // Settings aggregates runtime configurable platform settings.
 type Settings struct {
-	MonitorNormalSec int            `json:"monitor_normal_sec"`
-	MonitorFastSec   int            `json:"monitor_fast_sec"`
-	BackupRetention  int            `json:"backup_retention"`
-	RateLimitPerMin  int            `json:"rate_limit_per_min"`
-	Failover         FailoverPolicy `json:"failover"`
-	Recovery         RecoveryPolicy `json:"recovery"`
+	MonitorNormalSec        int            `json:"monitor_normal_sec"`
+	MonitorFastSec          int            `json:"monitor_fast_sec"`
+	BackupRetention         int            `json:"backup_retention"`
+	RateLimitPerMin         int            `json:"rate_limit_per_min"`
+	DiscoverExternalTunnels bool           `json:"discover_external_tunnels"`
+	Failover                FailoverPolicy `json:"failover"`
+	Recovery                RecoveryPolicy `json:"recovery"`
 }
 
 // TrafficSplitRule binds a user group, subnet, or weight share to a specific tunnel path.
@@ -378,14 +388,19 @@ type TrafficSplitConfig struct {
 	AutoExcludeDown bool               `json:"auto_exclude_down"`
 	Rules           []TrafficSplitRule `json:"rules,omitempty"`
 	ActiveShares    map[string]float64 `json:"active_shares,omitempty"`
+	DataPlaneStatus string             `json:"data_plane_status,omitempty"`
+	AppliedAt       string             `json:"applied_at,omitempty"`
 }
 
 // TrafficRecord stores measured payload, tunnel raw bytes, and optional datacenter billed traffic
-// for a server so encapsulation overhead and inflated datacenter billing multipliers are visible.
+// for a server (and optionally a specific tunnel) so encapsulation overhead and inflated datacenter
+// billing multipliers are visible.
 type TrafficRecord struct {
 	ID                 string    `json:"id"`
 	ServerID           string    `json:"server_id"`
 	ServerName         string    `json:"server_name,omitempty"`
+	TunnelID           string    `json:"tunnel_id,omitempty"`
+	TunnelName         string    `json:"tunnel_name,omitempty"`
 	Location           string    `json:"location,omitempty"`
 	RealPayloadGB      float64   `json:"real_payload_gb"`
 	TunnelRawGB        float64   `json:"tunnel_raw_gb"`
@@ -396,18 +411,22 @@ type TrafficRecord struct {
 
 // TrafficAuditItem is the computed comparison row returned by /api/v1/traffic/audit.
 type TrafficAuditItem struct {
-	ServerID           string  `json:"server_id"`
-	ServerName         string  `json:"server_name"`
-	IP                 string  `json:"ip"`
-	Location           string  `json:"location"`
-	RealPayloadGB      float64 `json:"real_payload_gb"`
-	TunnelRawGB        float64 `json:"tunnel_raw_gb"`
-	OverheadGB         float64 `json:"overhead_gb"`
-	OverheadPct        float64 `json:"overhead_pct"`
-	DatacenterBilledGB float64 `json:"datacenter_billed_gb"`
-	BillingMultiplier  float64 `json:"billing_multiplier"`
-	RatioAnomaly       bool    `json:"ratio_anomaly"`
-	Notes              string  `json:"notes,omitempty"`
+	ServerID             string  `json:"server_id"`
+	ServerName           string  `json:"server_name"`
+	TunnelID             string  `json:"tunnel_id,omitempty"`
+	TunnelName           string  `json:"tunnel_name,omitempty"`
+	IP                   string  `json:"ip"`
+	Location             string  `json:"location"`
+	RealPayloadGB        float64 `json:"real_payload_gb"`
+	TunnelRawGB          float64 `json:"tunnel_raw_gb"`
+	OverheadGB           float64 `json:"overhead_gb"`
+	OverheadPct          float64 `json:"overhead_pct"`
+	DatacenterBilledGB   float64 `json:"datacenter_billed_gb"`
+	BillingMultiplier    float64 `json:"billing_multiplier"`
+	BillingMultiplierPct float64 `json:"billing_multiplier_pct"`
+	MultiplierVerdict    string  `json:"multiplier_verdict,omitempty"` // no_multiplier | normal_overhead | high_multiplier | pending
+	RatioAnomaly         bool    `json:"ratio_anomaly"`
+	Notes                string  `json:"notes,omitempty"`
 }
 
 // TrafficAuditSummary aggregates cluster-wide real payload, tunnel overhead, and anomaly count.

@@ -81,6 +81,18 @@ func parsePortList(portsRaw, remoteEP string) ([]int, []string) {
 		if tok == "" {
 			continue
 		}
+		// Support Backhaul mapping syntax: listen_port=target_port (e.g. 8080=9000)
+		if strings.Contains(tok, "=") {
+			parts := strings.SplitN(tok, "=", 2)
+			lp, lerr := strconv.Atoi(strings.TrimSpace(parts[0]))
+			rp, rerr := strconv.Atoi(strings.TrimSpace(parts[1]))
+			if lerr == nil && rerr == nil && lp >= 1 && lp <= 65535 && rp >= 1 && rp <= 65535 {
+				add(lp)
+			} else {
+				invalid = append(invalid, tok)
+			}
+			continue
+		}
 		if p, err := strconv.Atoi(tok); err == nil && p >= 1 && p <= 65535 {
 			add(p)
 		} else {

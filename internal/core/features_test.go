@@ -417,7 +417,7 @@ func TestConcurrentTunnelsAndAutoStandbyFailover(t *testing.T) {
 	cmds := eng.Store.PendingCommands("srv_a")
 	foundSwitch := false
 	for _, c := range cmds {
-		if c.Action == "apply_route" && c.Params["tunnel_port"] == "3081" && c.Params["config_ports"] == "443,2087" {
+		if c.Action == "apply_route" && c.Params["tunnel_port"] == "3081" && c.Params["ports"] == "443,2087" {
 			foundSwitch = true
 		}
 	}

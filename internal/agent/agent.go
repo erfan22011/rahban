@@ -9,9 +9,12 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"sentinel/internal/config"
@@ -161,6 +164,7 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 	netIfs, tuns := tunnel.DiscoverLocalInterfaces(a.serverID)
 	svcTuns := tunnel.DiscoverLocalServices(a.serverID)
 	allTuns := append(tuns, svcTuns...)
+	probeDiscoveredTunnels(ctx, allTuns)
 
 	// Collect real host OS metrics (never hardcoded true).
 	metrics := CollectHostMetrics(ctx, "", netIfs, svcTuns)
@@ -195,6 +199,53 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+var pingTimeRe = regexp.MustCompile(`time=([0-9]+(?:\.[0-9]+)?)`)
+
+// probeDiscoveredTunnels performs real, lightweight read-only connectivity verification
+// on discovered /30 tunnel peers (via ICMP ping) and discovered systemd tunnel services
+// (via systemctl is-active). Never fabricates healthy state when a probe fails or cannot run.
+func probeDiscoveredTunnels(ctx context.Context, tuns []models.Tunnel) {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	for i := range tuns {
+		t := &tuns[i]
+		if t.RemoteEndpoint != "" && !strings.HasSuffix(t.InterfaceName, ".service") {
+			pCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			out, err := exec.CommandContext(pCtx, "ping", "-c", "1", "-W", "1", t.RemoteEndpoint).CombinedOutput()
+			cancel()
+			if err == nil {
+				t.Status = models.TunnelHealthy
+				t.PacketLossPct = 0
+				t.FailureReason = ""
+				if m := pingTimeRe.FindStringSubmatch(string(out)); len(m) == 2 {
+					if v, perr := strconv.ParseFloat(m[1], 64); perr == nil {
+						t.LatencyMs = v
+					}
+				}
+			} else {
+				t.Status = models.TunnelDown
+				t.PacketLossPct = 100
+				t.FailureReason = "peer " + t.RemoteEndpoint + " did not reply to ping"
+			}
+			continue
+		}
+		if strings.HasSuffix(t.InterfaceName, ".service") && safeSvcRe.MatchString(t.InterfaceName) {
+			sCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			out, err := exec.CommandContext(sCtx, "systemctl", "is-active", t.InterfaceName).Output()
+			cancel()
+			state := strings.TrimSpace(string(out))
+			if err == nil && state == "active" {
+				t.Status = models.TunnelHealthy
+				t.FailureReason = ""
+			} else {
+				t.Status = models.TunnelDown
+				t.FailureReason = "systemd state: " + state
+			}
+		}
+	}
 }
 
 func (a *Agent) reportCommandResult(ctx context.Context, commandID string, res CommandResult) error {

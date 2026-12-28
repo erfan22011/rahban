@@ -1,12 +1,15 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +17,7 @@ import (
 	"sentinel/internal/backhaul"
 	"sentinel/internal/bootstrap"
 	"sentinel/internal/core"
+	"sentinel/internal/healing"
 	"sentinel/internal/integrations"
 	"sentinel/internal/models"
 	"sentinel/internal/notify"
@@ -40,15 +44,17 @@ func NewServer(engine *core.Engine, staticDir string) *Server {
 }
 
 func (s *Server) Handler() http.Handler {
-	return s.withMiddleware(s.mux)
+	return s.withMiddleware(s.mux, true)
 }
 
 // AgentHandler returns a dedicated handler strictly for the mTLS listener.
+// Authenticated mTLS Agents are exempt from the browser per-IP rate limit so
+// loopback heartbeats never cause 429 "rate limit exceeded" in the dashboard.
 func (s *Server) AgentHandler() http.Handler {
-	return s.withMiddleware(s.agentMux)
+	return s.withMiddleware(s.agentMux, false)
 }
 
-func (s *Server) withMiddleware(next http.Handler) http.Handler {
+func (s *Server) withMiddleware(next http.Handler, applyRateLimit bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
@@ -66,10 +72,12 @@ func (s *Server) withMiddleware(next http.Handler) http.Handler {
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		}
 
-		clientIP := extractIP(r.RemoteAddr)
-		if !s.engine.Auth.AllowRate(clientIP) {
-			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
-			return
+		if applyRateLimit {
+			clientIP := extractIP(r.RemoteAddr)
+			if !s.engine.Auth.AllowRate(clientIP) {
+				writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -98,6 +106,7 @@ func (s *Server) registerRoutes(staticDir string) {
 	s.mux.HandleFunc("PUT /api/v1/servers/{id}", s.authed(security.RoleAdmin, s.handleUpdateServer))
 	s.mux.HandleFunc("DELETE /api/v1/servers/{id}", s.authed(security.RoleAdmin, s.handleDeleteServer))
 	s.mux.HandleFunc("POST /api/v1/servers/{id}/sync", s.authed(security.RoleOperator, s.handleSyncServer))
+	s.mux.HandleFunc("POST /api/v1/servers/{id}/upgrade-agent", s.authed(security.RoleAdmin, s.handleUpgradeAgent))
 	s.mux.HandleFunc("POST /api/v1/servers/{id}/simulate-failure", s.authed(security.RoleOperator, s.handleSimulateFailure))
 	s.mux.HandleFunc("POST /api/v1/servers/{id}/recover", s.authed(security.RoleOperator, s.handleRecoverServer))
 
@@ -105,6 +114,7 @@ func (s *Server) registerRoutes(staticDir string) {
 	s.mux.HandleFunc("GET /api/v1/tunnels", s.authed(security.RoleViewer, s.handleListTunnels))
 	s.mux.HandleFunc("GET /api/v1/tunnels/recommendations", s.authed(security.RoleViewer, s.handleTunnelRecommendations))
 	s.mux.HandleFunc("POST /api/v1/tunnels/benchmark", s.authed(security.RoleOperator, s.handleBenchmarkTunnels))
+	s.mux.HandleFunc("POST /api/v1/tunnels/probe-matrix", s.authed(security.RoleOperator, s.handleProbeTunnelMatrix))
 	s.mux.HandleFunc("POST /api/v1/tunnels/generate", s.authed(security.RoleOperator, s.handleGenerateTunnel))
 	s.mux.HandleFunc("POST /api/v1/tunnels/apply-global", s.authed(security.RoleAdmin, s.handleApplyGlobalTunnel))
 	s.mux.HandleFunc("POST /api/v1/tunnels/discover", s.authed(security.RoleOperator, s.handleDiscoverLocalTunnels))
@@ -275,18 +285,21 @@ func (s *Server) handleListServers(w http.ResponseWriter, _ *http.Request, _ sec
 	writeJSON(w, http.StatusOK, s.engine.Store.ListServers())
 }
 
+var safeSSHUserRe = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9._-]{0,31}$`)
+
 func (s *Server) handleAddServer(w http.ResponseWriter, r *http.Request, p security.Principal) {
 	var in struct {
-		Name       string            `json:"name"`
-		IP         string            `json:"ip"`
-		SSHPort    int               `json:"ssh_port"`
-		Role       models.ServerRole `json:"role"`
-		Location   string            `json:"location"` // iran | foreign
+		Name             string            `json:"name"`
+		IP               string            `json:"ip"`
+		SSHPort          int               `json:"ssh_port"`
+		SSHUser          string            `json:"ssh_user"`
+		Role             models.ServerRole `json:"role"`
+		Location         string            `json:"location"` // iran | foreign
 		Region           string            `json:"region"`
 		TunnelType       models.TunnelType `json:"tunnel_type"`
 		AutoHealDisabled bool              `json:"auto_heal_disabled"`
 		AuthSecret       string            `json:"auth_secret"`
-		HasOOB     bool              `json:"has_oob"`
+		HasOOB           bool              `json:"has_oob"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -302,6 +315,14 @@ func (s *Server) handleAddServer(w http.ResponseWriter, r *http.Request, p secur
 	}
 	if in.SSHPort <= 0 || in.SSHPort > 65535 {
 		in.SSHPort = 22
+	}
+	sshUser := strings.TrimSpace(in.SSHUser)
+	if sshUser == "" {
+		sshUser = "root"
+	}
+	if !safeSSHUserRe.MatchString(sshUser) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid ssh_user"})
+		return
 	}
 	loc := strings.ToLower(strings.TrimSpace(in.Location))
 	if loc != "iran" && loc != "foreign" {
@@ -324,6 +345,7 @@ func (s *Server) handleAddServer(w http.ResponseWriter, r *http.Request, p secur
 	}
 	var encSecret string
 	hasSecret := false
+	rawPass := in.AuthSecret
 	if strings.TrimSpace(in.AuthSecret) != "" {
 		var err error
 		encSecret, err = s.engine.Encrypt.EncryptString(in.AuthSecret)
@@ -335,23 +357,93 @@ func (s *Server) handleAddServer(w http.ResponseWriter, r *http.Request, p secur
 		in.AuthSecret = ""
 	}
 	now := time.Now().UTC()
+	sshAddr := net.JoinHostPort(strings.TrimSpace(in.IP), strconv.Itoa(in.SSHPort))
+	sshReachable, latMs := agent.ProbeEndpoint(sshAddr, 3*time.Second)
 	srv := &models.Server{
-		ID: security.NewID("srv"), Name: strings.TrimSpace(in.Name), IP: strings.TrimSpace(in.IP), SSHPort: in.SSHPort,
+		ID: security.NewID("srv"), Name: strings.TrimSpace(in.Name), IP: strings.TrimSpace(in.IP), SSHPort: in.SSHPort, SSHUser: sshUser,
 		Role: in.Role, Status: models.StatusUnknown, Location: loc, Region: region,
 		TunnelType: in.TunnelType, AutoHealDisabled: in.AutoHealDisabled, AuthSecretEnc: encSecret, HasSecret: hasSecret, HasOOB: in.HasOOB,
+		Metrics: models.ServerMetrics{
+			ICMPReachable: sshReachable,
+			LatencyMs:     latMs,
+		},
 		CreatedAt: now, UpdatedAt: now, LastStateChange: now,
 	}
 	if err := s.engine.Store.UpsertServer(srv); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	s.engine.RecordAudit(p.Name, string(p.Role), "server_add", srv.ID, "ok", srv.Name+" ("+region+")", r.RemoteAddr)
+	autoProvisionStarted := false
+	if sshReachable && strings.TrimSpace(rawPass) != "" && !s.engine.Cfg.EnableSim {
+		rawTok := security.RandomToken(24)
+		if err := s.engine.Store.SaveEnrollmentToken(&models.EnrollmentToken{
+			TokenHash: security.HashToken(rawTok),
+			ServerID:  srv.ID,
+			Role:      srv.Role,
+			Label:     srv.Name,
+			ExpiresAt: time.Now().UTC().Add(15 * time.Minute),
+			CreatedAt: time.Now().UTC(),
+		}); err != nil {
+			s.engine.RecordEvent(models.Event{
+				Type: "server_autoprovision_failed", Severity: "warning", ServerID: srv.ID,
+				Message: "ذخیرهٔ توکن عضویت برای نصب خودکار ناموفق بود: " + err.Error(),
+				Actor:   "auto-provisioner",
+			})
+		} else {
+			autoProvisionStarted = true
+			agentPort := 9443
+			if _, pStr, err := net.SplitHostPort(s.engine.Cfg.AgentListenAddr); err == nil {
+				if pn, perr := strconv.Atoi(pStr); perr == nil && pn > 0 {
+					agentPort = pn
+				}
+			}
+			go func(req bootstrap.AutoProvisionRequest, srvID, srvName string) {
+				pCtx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+				defer cancel()
+				res := bootstrap.AutoProvisionNode(pCtx, req)
+				sev := "info"
+				evType := "server_autoprovision_ok"
+				if !res.OK {
+					sev = "warning"
+					evType = "server_autoprovision_failed"
+				}
+				s.engine.RecordEvent(models.Event{
+					Type: evType, Severity: sev, ServerID: srvID,
+					Message: fmt.Sprintf("نصب خودکار Agent و لینک خودترمیمی روی %s: %s", srvName, res.Message),
+					Actor:   "auto-provisioner",
+				})
+				s.engine.BroadcastState()
+			}(bootstrap.AutoProvisionRequest{
+				ServerID:        srv.ID,
+				ServerName:      srv.Name,
+				IP:              srv.IP,
+				SSHPort:         srv.SSHPort,
+				SSHUser:         srv.SSHUser,
+				Role:            string(srv.Role),
+				Password:        rawPass,
+				DataDir:         s.engine.Cfg.DataDir,
+				CoreAgentPort:   agentPort,
+				EnrollmentToken: rawTok,
+			}, srv.ID, srv.Name)
+		}
+		rawPass = ""
+	}
+	reachMsg := "پورت SSH در دسترس نیست"
+	if sshReachable {
+		reachMsg = fmt.Sprintf("پورت SSH در دسترس است (%.1fms)", latMs)
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "server_add", srv.ID, "ok", fmt.Sprintf("%s (%s@%s) ssh_reachable=%t auto_provision=%t", srv.Name, sshUser, sshAddr, sshReachable, autoProvisionStarted), r.RemoteAddr)
 	s.engine.RecordEvent(models.Event{
 		Type: "server_added", Severity: "info", ServerID: srv.ID,
-		Message: "سرور جدید ثبت شد: " + srv.Name + " (" + region + ")", Actor: p.Name,
+		Message: fmt.Sprintf("سرور جدید ثبت شد: %s (%s@%s) — %s", srv.Name, sshUser, sshAddr, reachMsg), Actor: p.Name,
 	})
 	s.engine.BroadcastState()
-	writeJSON(w, http.StatusCreated, srv)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"server":                 srv,
+		"ssh_reachable":          sshReachable,
+		"latency_ms":             latMs,
+		"auto_provision_started": autoProvisionStarted,
+	})
 }
 
 func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, p security.Principal) {
@@ -362,15 +454,16 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, p se
 		return
 	}
 	var in struct {
-		Name       string            `json:"name"`
-		IP         string            `json:"ip"`
-		SSHPort    int               `json:"ssh_port"`
-		Role       models.ServerRole `json:"role"`
+		Name             string            `json:"name"`
+		IP               string            `json:"ip"`
+		SSHPort          int               `json:"ssh_port"`
+		SSHUser          string            `json:"ssh_user"`
+		Role             models.ServerRole `json:"role"`
 		Location         string            `json:"location"`
 		TunnelType       models.TunnelType `json:"tunnel_type"`
 		AutoHealDisabled *bool             `json:"auto_heal_disabled"`
 		AuthSecret       string            `json:"auth_secret"`
-		HasOOB     *bool             `json:"has_oob"`
+		HasOOB           *bool             `json:"has_oob"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -392,6 +485,17 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, p se
 	}
 	if in.SSHPort > 0 && in.SSHPort <= 65535 {
 		srv.SSHPort = in.SSHPort
+	}
+	if strings.TrimSpace(in.SSHUser) != "" {
+		u := strings.TrimSpace(in.SSHUser)
+		if !safeSSHUserRe.MatchString(u) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid ssh_user"})
+			return
+		}
+		srv.SSHUser = u
+	}
+	if srv.SSHUser == "" {
+		srv.SSHUser = "root"
 	}
 	if in.Role != "" {
 		srv.Role = in.Role
@@ -449,6 +553,14 @@ func (s *Server) handleDeleteServer(w http.ResponseWriter, r *http.Request, p se
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	// Clean up orphaned tunnels owned by the deleted server so they don't keep triggering recovery.
+	for _, t := range s.engine.Store.ListTunnels() {
+		if t.SourceServerID == id {
+			_ = s.engine.Store.DeleteTunnel(t.ID)
+		}
+	}
+	// Clean up dedicated self-healing SSH link service if one exists for this server.
+	_ = bootstrap.CleanupLinkUnit(id)
 	s.engine.RecordAudit(p.Name, string(p.Role), "server_delete", id, "ok", srv.Name, r.RemoteAddr)
 	s.engine.RecordEvent(models.Event{
 		Type: "server_deleted", Severity: "warning", ServerID: id,
@@ -488,6 +600,54 @@ func (s *Server) handleSyncServer(w http.ResponseWriter, r *http.Request, p secu
 	})
 	s.engine.BroadcastState()
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued", "server_id": srv.ID, "command_ids": cmdIDs})
+}
+
+func (s *Server) handleUpgradeAgent(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	id := r.PathValue("id")
+	srv, ok := s.engine.Store.GetServer(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "server not found"})
+		return
+	}
+	pw := ""
+	if srv.AuthSecretEnc != "" {
+		dec, err := s.engine.Encrypt.DecryptString(srv.AuthSecretEnc)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to decrypt stored SSH secret"})
+			return
+		}
+		pw = dec
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	res := bootstrap.UpgradeAgentNode(ctx, bootstrap.UpgradeAgentRequest{
+		IP:       srv.IP,
+		SSHPort:  srv.SSHPort,
+		SSHUser:  srv.SSHUser,
+		Password: pw,
+		DataDir:  s.engine.Cfg.DataDir,
+	})
+	sev := "info"
+	status := "ok"
+	if !res.OK {
+		sev = "error"
+		status = "failed"
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "agent_upgrade", srv.ID, status, res.Message, r.RemoteAddr)
+	s.engine.RecordEvent(models.Event{
+		Type:     "agent_upgrade",
+		Severity: sev,
+		ServerID: srv.ID,
+		Message:  "ارتقای خودکار ایجنت روی " + srv.Name + ": " + status,
+		Details:  res.Message,
+		Actor:    p.Name,
+	})
+	s.engine.BroadcastState()
+	code := http.StatusOK
+	if !res.OK {
+		code = http.StatusBadGateway
+	}
+	writeJSON(w, code, res)
 }
 
 func (s *Server) handleSimulateFailure(w http.ResponseWriter, r *http.Request, p security.Principal) {
@@ -564,26 +724,64 @@ func (s *Server) handleRecoverServer(w http.ResponseWriter, r *http.Request, p s
 }
 
 func (s *Server) handleListTunnels(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
-	tuns := s.engine.Store.ListTunnels()
-	for _, t := range tuns {
+	showDiscovered := s.engine.Store.GetSettings().DiscoverExternalTunnels
+	all := s.engine.Store.ListTunnels()
+	tuns := make([]*models.Tunnel, 0, len(all))
+	for _, t := range all {
+		if t.Discovered && !showDiscovered {
+			continue
+		}
 		t.Score = tunnel.ScorePath(t)
+		tuns = append(tuns, t)
 	}
 	writeJSON(w, http.StatusOK, tuns)
 }
 
 func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string {
 	var cmdIDs []string
+	if t == nil || t.Discovered {
+		return cmdIDs // Never silently mutate/overwrite pre-existing discovered tunnels
+	}
 	now := time.Now().UTC()
 	bhTr := backhaul.MapTunnelType(string(t.Type))
 	if bhTr != "" {
-		// Generate ONE shared cryptographic token so both Backhaul server & client match!
-		tok, err := backhaul.GenerateToken()
+		isIPX := backhaul.IsIPXTransport(bhTr)
+		// Generate ONE shared cryptographic secret (hex token for standard Backhaul, base64 32-byte PSK for IPX)!
+		var tok string
+		var err error
+		if isIPX {
+			tok, err = backhaul.GenerateIPXPSK()
+		} else {
+			tok, err = backhaul.GenerateToken()
+		}
 		if err != nil {
 			return cmdIDs
 		}
+		// Auto-orient Backhaul role for Iran <-> Foreign reverse tunnels:
+		// Iran node MUST run `server` (exposes user-facing forwarding ports like 7898 and accepts tunnel connections),
+		// Foreign node MUST run `client` (dials Iran's tunnel_port and forwards traffic to its local Xray inbound).
+		isIranNode := func(srv *models.Server) bool {
+			if srv == nil {
+				return false
+			}
+			return strings.ToLower(srv.Location) == "iran" || strings.Contains(strings.ToLower(srv.Region), "iran")
+		}
+		bhServerID := t.SourceServerID
+		bhClientID := t.TargetServerID
+		srcSrv, srcOK := s.engine.Store.GetServer(t.SourceServerID)
+		dstSrv, dstOK := s.engine.Store.GetServer(t.TargetServerID)
+		if srcOK && dstOK && !isIranNode(srcSrv) && isIranNode(dstSrv) {
+			bhServerID = t.TargetServerID
+			bhClientID = t.SourceServerID
+			srcSrv, dstSrv = dstSrv, srcSrv
+		}
 		serverIP := "0.0.0.0"
-		if srcSrv, ok := s.engine.Store.GetServer(t.SourceServerID); ok && srcSrv.IP != "" {
+		clientIP := "0.0.0.0"
+		if srcSrv != nil && srcSrv.IP != "" {
 			serverIP = srcSrv.IP
+		}
+		if dstSrv != nil && dstSrv.IP != "" {
+			clientIP = dstSrv.IP
 		}
 		port := t.TunnelPort
 		if port <= 0 {
@@ -597,6 +795,10 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 		bhID = strings.TrimPrefix(bhID, "rahban-bh-")
 		if norm, err := backhaul.NormalizeID(bhID); err == nil {
 			bhID = norm
+		} else if norm2, err2 := backhaul.NormalizeID(t.ID); err2 == nil {
+			bhID = norm2
+		} else {
+			bhID = "bh1"
 		}
 		baseParams := map[string]string{
 			"engine":      "backhaul-ir_spoof",
@@ -609,30 +811,38 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 			"server_ip":   serverIP,
 			"token":       tok,
 		}
-		// Source server = Backhaul server role
-		if t.SourceServerID != "" {
-			sp := make(map[string]string, len(baseParams)+1)
+		// Backhaul server role (Iran node for IR<->EU pairs)
+		if bhServerID != "" {
+			sp := make(map[string]string, len(baseParams)+2)
 			for k, v := range baseParams {
 				sp[k] = v
 			}
 			sp["role"] = "server"
+			if isIPX {
+				sp["local_ip"] = serverIP
+				sp["server_ip"] = clientIP // ipx.dst_ip
+			}
 			cid := security.NewID("cmd")
 			_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
-				ID: cid, ServerID: t.SourceServerID, Action: "backhaul_deploy",
+				ID: cid, ServerID: bhServerID, Action: "backhaul_deploy",
 				Params: sp, Status: "pending", CreatedAt: now, UpdatedAt: now,
 			})
 			cmdIDs = append(cmdIDs, cid)
 		}
-		// Target server = Backhaul client role
-		if t.TargetServerID != "" && t.TargetServerID != t.SourceServerID {
-			cp := make(map[string]string, len(baseParams)+1)
+		// Backhaul client role (Foreign node for IR<->EU pairs)
+		if bhClientID != "" && bhClientID != bhServerID {
+			cp := make(map[string]string, len(baseParams)+2)
 			for k, v := range baseParams {
 				cp[k] = v
 			}
 			cp["role"] = "client"
+			if isIPX {
+				cp["local_ip"] = clientIP
+				cp["server_ip"] = serverIP // ipx.dst_ip
+			}
 			cid := security.NewID("cmd")
 			_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
-				ID: cid, ServerID: t.TargetServerID, Action: "backhaul_deploy",
+				ID: cid, ServerID: bhClientID, Action: "backhaul_deploy",
 				Params: cp, Status: "pending", CreatedAt: now, UpdatedAt: now,
 			})
 			cmdIDs = append(cmdIDs, cid)
@@ -641,27 +851,120 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 	}
 
 	// Non-Backhaul OS tunnel (gre, ipip, vxlan, wireguard, openvpn)
-	params := map[string]string{
+	srcCIDR, dstCIDR := "", ""
+	if len(t.RoutingDeps) > 0 && strings.TrimSpace(t.RoutingDeps[0]) != "" {
+		srcCIDR, dstCIDR = pairTunnelCIDRs(strings.TrimSpace(t.RoutingDeps[0]))
+	}
+	// Always prefer each server's actual public IP over free-form/UI endpoint strings so local/remote are NEVER swapped.
+	srcEP, dstEP := t.LocalEndpoint, t.RemoteEndpoint
+	srcSrv, srcHas := s.engine.Store.GetServer(t.SourceServerID)
+	dstSrv, dstHas := s.engine.Store.GetServer(t.TargetServerID)
+	if srcHas && srcSrv.IP != "" && dstHas && dstSrv.IP != "" && t.TargetServerID != t.SourceServerID {
+		srcEP = srcSrv.IP
+		dstEP = dstSrv.IP
+	}
+	isIranNode := func(srv *models.Server) bool {
+		if srv == nil {
+			return false
+		}
+		return strings.ToLower(srv.Location) == "iran" || strings.Contains(strings.ToLower(srv.Region), "iran")
+	}
+	srcEnableFwd := "false"
+	dstEnableFwd := "false"
+	if strings.TrimSpace(t.Ports) != "" && srcCIDR != "" && dstCIDR != "" {
+		if srcHas && isIranNode(srcSrv) {
+			srcEnableFwd = "true"
+		} else if dstHas && isIranNode(dstSrv) {
+			dstEnableFwd = "true"
+		} else {
+			srcEnableFwd = "true"
+		}
+	}
+	baseParams := map[string]string{
 		"rahban_id":       t.ID,
 		"tunnel_type":     string(t.Type),
 		"interface_name":  t.InterfaceName,
-		"local_endpoint":  t.LocalEndpoint,
-		"remote_endpoint": t.RemoteEndpoint,
+		"local_endpoint":  srcEP,
+		"remote_endpoint": dstEP,
 		"tunnel_port":     fmt.Sprintf("%d", t.TunnelPort),
 		"ports":           t.Ports,
+		"enable_fwd":      srcEnableFwd,
 	}
-	if len(t.RoutingDeps) > 0 {
-		params["tunnel_cidr"] = t.RoutingDeps[0]
+	if srcCIDR != "" {
+		baseParams["tunnel_cidr"] = srcCIDR
+	}
+	if dstCIDR != "" {
+		baseParams["peer_inner_ip"] = strings.SplitN(dstCIDR, "/", 2)[0]
+	}
+	// Assign a deterministic GRE key so multiple managed GRE tunnels can coexist between the same IP pair on Linux.
+	if strings.EqualFold(string(t.Type), "gre") && t.InterfaceName != "" {
+		baseParams["gre_key"] = healing.DeterministicGREKey(t.InterfaceName)
 	}
 	if t.SourceServerID != "" {
 		cid := security.NewID("cmd")
 		_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
 			ID: cid, ServerID: t.SourceServerID, Action: action,
-			Params: params, Status: "pending", CreatedAt: now, UpdatedAt: now,
+			Params: baseParams, Status: "pending", CreatedAt: now, UpdatedAt: now,
 		})
 		cmdIDs = append(cmdIDs, cid)
 	}
+	// Automatically deploy the mirrored peer side for point-to-point kernel tunnels (gre, ipip, vxlan)
+	if t.TargetServerID != "" && t.TargetServerID != t.SourceServerID {
+		tLower := strings.ToLower(string(t.Type))
+		if tLower == "gre" || tLower == "ipip" || tLower == "vxlan" {
+			peerParams := make(map[string]string, len(baseParams))
+			for k, v := range baseParams {
+				peerParams[k] = v
+			}
+			peerParams["local_endpoint"] = dstEP
+			peerParams["remote_endpoint"] = srcEP
+			peerParams["enable_fwd"] = dstEnableFwd
+			if dstCIDR != "" {
+				peerParams["tunnel_cidr"] = dstCIDR
+			}
+			if srcCIDR != "" {
+				peerParams["peer_inner_ip"] = strings.SplitN(srcCIDR, "/", 2)[0]
+			}
+			cid := security.NewID("cmd")
+			_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
+				ID: cid, ServerID: t.TargetServerID, Action: action,
+				Params: peerParams, Status: "pending", CreatedAt: now, UpdatedAt: now,
+			})
+			cmdIDs = append(cmdIDs, cid)
+		}
+	}
 	return cmdIDs
+}
+
+// pairTunnelCIDRs resolves source and peer /30 IPv4 CIDR addresses from a single input CIDR.
+// If the input is a network address (e.g. 10.239.10.0/30), source=.1/30 and peer=.2/30.
+// If the input is .1/30 or .2/30, peer receives the opposite usable host address.
+func pairTunnelCIDRs(raw string) (string, string) {
+	ip, ipNet, err := net.ParseCIDR(strings.TrimSpace(raw))
+	if err != nil {
+		return raw, ""
+	}
+	v4 := ip.To4()
+	if v4 == nil {
+		return raw, ""
+	}
+	ones, bits := ipNet.Mask.Size()
+	if bits != 32 || ones != 30 {
+		return raw, ""
+	}
+	base := ipNet.IP.To4()
+	h1 := fmt.Sprintf("%d.%d.%d.%d/30", base[0], base[1], base[2], base[3]+1)
+	h2 := fmt.Sprintf("%d.%d.%d.%d/30", base[0], base[1], base[2], base[3]+2)
+	switch v4[3] {
+	case base[3]:
+		return h1, h2
+	case base[3] + 1:
+		return h1, h2
+	case base[3] + 2:
+		return h2, h1
+	default:
+		return raw, ""
+	}
 }
 
 func (s *Server) handleAddTunnel(w http.ResponseWriter, r *http.Request, p security.Principal) {
@@ -674,6 +977,33 @@ func (s *Server) handleAddTunnel(w http.ResponseWriter, r *http.Request, p secur
 	t.Status = models.TunnelUnknown // Never assume functional just from creation
 	t.LastVerified = time.Now().UTC()
 	t.AutoHealEnabled = true
+	// Auto-generate a valid short interface name (<= 15 chars) for Backhaul/IPX when omitted.
+	if strings.TrimSpace(t.InterfaceName) == "" && backhaul.MapTunnelType(string(t.Type)) != "" {
+		suffix := strings.TrimPrefix(t.ID, "tun_")
+		if len(suffix) > 8 {
+			suffix = suffix[len(suffix)-8:]
+		}
+		t.InterfaceName = "bh-" + suffix
+	}
+	// Auto-populate endpoints from real server IPs so health checks never fail with "no endpoint provided".
+	if t.SourceServerID != "" {
+		if src, ok := s.engine.Store.GetServer(t.SourceServerID); ok && src.IP != "" && t.LocalEndpoint == "" {
+			if t.TunnelPort > 0 {
+				t.LocalEndpoint = net.JoinHostPort(src.IP, strconv.Itoa(t.TunnelPort))
+			} else {
+				t.LocalEndpoint = src.IP
+			}
+		}
+	}
+	if t.TargetServerID != "" {
+		if dst, ok := s.engine.Store.GetServer(t.TargetServerID); ok && dst.IP != "" && t.RemoteEndpoint == "" {
+			if t.TunnelPort > 0 {
+				t.RemoteEndpoint = net.JoinHostPort(dst.IP, strconv.Itoa(t.TunnelPort))
+			} else {
+				t.RemoteEndpoint = dst.IP
+			}
+		}
+	}
 	if err := tunnel.ValidateConcurrentTunnel(&t, s.engine.Store.ListTunnels()); err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
@@ -735,32 +1065,48 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request, p se
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "abort: pre-edit backup failed"})
 		return
 	}
+	oldType := t.Type
+	oldIface := t.InterfaceName
+	oldSrc := t.SourceServerID
+	oldDst := t.TargetServerID
+	oldDiscovered := t.Discovered
+	protocolSwitched := false
+	osConfigChanged := false
 	if in.Name != nil && strings.TrimSpace(*in.Name) != "" {
 		t.Name = strings.TrimSpace(*in.Name)
 	}
-	if in.Type != nil && *in.Type != "" {
+	if in.Type != nil && *in.Type != "" && *in.Type != t.Type {
 		t.Type = *in.Type
+		protocolSwitched = true
+		osConfigChanged = true
 	}
-	if in.SourceServerID != nil {
+	if in.SourceServerID != nil && strings.TrimSpace(*in.SourceServerID) != t.SourceServerID {
 		t.SourceServerID = strings.TrimSpace(*in.SourceServerID)
+		osConfigChanged = true
 	}
-	if in.TargetServerID != nil {
+	if in.TargetServerID != nil && strings.TrimSpace(*in.TargetServerID) != t.TargetServerID {
 		t.TargetServerID = strings.TrimSpace(*in.TargetServerID)
+		osConfigChanged = true
 	}
-	if in.InterfaceName != nil {
+	if in.InterfaceName != nil && strings.TrimSpace(*in.InterfaceName) != t.InterfaceName {
 		t.InterfaceName = strings.TrimSpace(*in.InterfaceName)
+		osConfigChanged = true
 	}
-	if in.LocalEndpoint != nil {
+	if in.LocalEndpoint != nil && strings.TrimSpace(*in.LocalEndpoint) != t.LocalEndpoint {
 		t.LocalEndpoint = strings.TrimSpace(*in.LocalEndpoint)
+		osConfigChanged = true
 	}
-	if in.RemoteEndpoint != nil {
+	if in.RemoteEndpoint != nil && strings.TrimSpace(*in.RemoteEndpoint) != t.RemoteEndpoint {
 		t.RemoteEndpoint = strings.TrimSpace(*in.RemoteEndpoint)
+		osConfigChanged = true
 	}
-	if in.TunnelPort != nil {
+	if in.TunnelPort != nil && *in.TunnelPort != t.TunnelPort {
 		t.TunnelPort = *in.TunnelPort
+		osConfigChanged = true
 	}
-	if in.Ports != nil {
+	if in.Ports != nil && strings.TrimSpace(*in.Ports) != t.Ports {
 		t.Ports = strings.TrimSpace(*in.Ports)
+		osConfigChanged = true
 	}
 	if in.FailoverGroup != nil {
 		t.FailoverGroup = strings.TrimSpace(*in.FailoverGroup)
@@ -769,6 +1115,9 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request, p se
 		t.Priority = *in.Priority
 	}
 	if in.RoutingDeps != nil {
+		if strings.Join(in.RoutingDeps, ",") != strings.Join(t.RoutingDeps, ",") {
+			osConfigChanged = true
+		}
 		t.RoutingDeps = in.RoutingDeps
 	}
 	if in.AutoHealEnabled != nil {
@@ -777,12 +1126,16 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request, p se
 	if in.Disabled != nil {
 		t.Disabled = *in.Disabled
 	}
+	if protocolSwitched {
+		t.Discovered = false
+	}
 	if err := tunnel.ValidateConcurrentTunnel(t, s.engine.Store.ListTunnels()); err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
 	t.LastVerified = time.Now().UTC()
-	if in.Apply {
+	shouldApply := !t.Disabled && (in.Apply || (!oldDiscovered && osConfigChanged))
+	if shouldApply {
 		t.Status = models.TunnelUnknown // Must be re-verified after real reconfiguration
 	}
 	if err := s.engine.Store.UpsertTunnel(t); err != nil {
@@ -790,20 +1143,73 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request, p se
 		return
 	}
 	var cmdIDs []string
-	if in.Apply && !t.Disabled {
-		cmdIDs = s.dispatchTunnelDeploy(t, "tunnel_update")
+	var cleanupCmdIDs []string
+	if shouldApply {
+		// If switching protocol/transport or interface name, safely delete the old OS tunnel/unit first.
+		if (protocolSwitched || (oldIface != "" && oldIface != t.InterfaceName)) && (!oldDiscovered || in.Apply) {
+			now := time.Now().UTC()
+			if backhaul.MapTunnelType(string(oldType)) != "" {
+				bhID := strings.TrimPrefix(strings.TrimSuffix(oldIface, ".service"), "rahban-bh-")
+				if bhID == "" {
+					bhID = t.ID
+				}
+				for _, sid := range []string{oldSrc, oldDst} {
+					if sid == "" {
+						continue
+					}
+					cid := security.NewID("cmd")
+					_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
+						ID: cid, ServerID: sid, Action: "backhaul_delete",
+						Params: map[string]string{"tunnel_id": bhID, "rahban_id": t.ID},
+						Status: "pending", CreatedAt: now, UpdatedAt: now,
+					})
+					cleanupCmdIDs = append(cleanupCmdIDs, cid)
+				}
+			} else if oldIface != "" {
+				for _, sid := range []string{oldSrc, oldDst} {
+					if sid == "" {
+						continue
+					}
+					cid := security.NewID("cmd")
+					_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
+						ID: cid, ServerID: sid, Action: "tunnel_delete",
+						Params: map[string]string{"tunnel_type": string(oldType), "interface_name": oldIface, "rahban_id": t.ID},
+						Status: "pending", CreatedAt: now, UpdatedAt: now,
+					})
+					cleanupCmdIDs = append(cleanupCmdIDs, cid)
+				}
+			}
+			// Clear old auto-discovered sibling cards when switching.
+			for _, sid := range []string{oldSrc, oldDst} {
+				if sid != "" && oldIface != "" {
+					_ = s.engine.Store.DeleteTunnel(sid + "-" + oldIface)
+				}
+			}
+			cmdIDs = s.dispatchTunnelDeploy(t, "tunnel_create")
+		} else {
+			cmdIDs = s.dispatchTunnelDeploy(t, "tunnel_update")
+		}
 	}
-	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_update", t.ID, "ok", fmt.Sprintf("%s backup=%s cmds=%d", t.Name, bkp.ID, len(cmdIDs)), r.RemoteAddr)
+	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_update", t.ID, "ok", fmt.Sprintf("%s backup=%s switched=%t cleanup=%d cmds=%d", t.Name, bkp.ID, protocolSwitched, len(cleanupCmdIDs), len(cmdIDs)), r.RemoteAddr)
+	msg := "تانل ویرایش شد: " + t.Name
+	if protocolSwitched {
+		msg = fmt.Sprintf("پروتکل تانل %s از %s به %s تغییر یافت (حذف امن قبلی و ساخت جدید صف‌بندی شد)", t.Name, oldType, t.Type)
+	}
 	s.engine.RecordEvent(models.Event{
 		Type: "tunnel_updated", Severity: "info", TunnelID: t.ID, ServerID: t.SourceServerID,
-		Message: "تانل ویرایش شد: " + t.Name, Details: "Backup: " + bkp.ID, Actor: p.Name,
+		Message: msg, Details: "Backup: " + bkp.ID, Actor: p.Name,
 	})
 	s.engine.BroadcastState()
-	writeJSON(w, http.StatusOK, map[string]any{
-		"tunnel":      t,
-		"backup_id":   bkp.ID,
-		"command_ids": cmdIDs,
-	})
+	resp := map[string]any{
+		"tunnel":          t,
+		"backup_id":       bkp.ID,
+		"command_ids":     cmdIDs,
+		"cleanup_cmd_ids": cleanupCmdIDs,
+	}
+	if protocolSwitched {
+		resp["switched_from"] = string(oldType)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleHealTunnel(w http.ResponseWriter, r *http.Request, p security.Principal) {
@@ -926,17 +1332,22 @@ func (s *Server) handleToggleTunnel(w http.ResponseWriter, r *http.Request, p se
 	action := "restored"
 	if in.Disabled {
 		action = "paused"
-		if backhaul.MapTunnelType(string(t.Type)) != "" && t.SourceServerID != "" {
+		if backhaul.MapTunnelType(string(t.Type)) != "" {
 			now := time.Now().UTC()
 			bhID := strings.TrimPrefix(strings.TrimSuffix(t.InterfaceName, ".service"), "rahban-bh-")
 			if bhID == "" {
 				bhID = t.ID
 			}
-			_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
-				ID: security.NewID("cmd"), ServerID: t.SourceServerID, Action: "backhaul_stop",
-				Params: map[string]string{"tunnel_id": bhID, "rahban_id": t.ID},
-				Status: "pending", CreatedAt: now, UpdatedAt: now,
-			})
+			for _, sid := range []string{t.SourceServerID, t.TargetServerID} {
+				if sid == "" {
+					continue
+				}
+				_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
+					ID: security.NewID("cmd"), ServerID: sid, Action: "backhaul_stop",
+					Params: map[string]string{"tunnel_id": bhID, "rahban_id": t.ID},
+					Status: "pending", CreatedAt: now, UpdatedAt: now,
+				})
+			}
 		}
 	} else {
 		_ = s.dispatchTunnelDeploy(t, "tunnel_update")
@@ -968,31 +1379,53 @@ func (s *Server) handleDeleteTunnel(w http.ResponseWriter, r *http.Request, p se
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	// Dispatch real OS cleanup command to agent(s)
-	now := time.Now().UTC()
-	if backhaul.MapTunnelType(string(t.Type)) != "" {
-		bhID := strings.TrimPrefix(strings.TrimSuffix(t.InterfaceName, ".service"), "rahban-bh-")
-		if bhID == "" {
-			bhID = t.ID
-		}
+	// Remember dismissal so Agent heartbeats do NOT resurrect a deliberately deleted tunnel.
+	_ = s.engine.Store.DismissTunnel(id)
+	// Also delete & dismiss any auto-discovered sibling cards for this managed interface.
+	if !t.Discovered && t.InterfaceName != "" {
 		for _, sid := range []string{t.SourceServerID, t.TargetServerID} {
 			if sid == "" {
 				continue
 			}
-			_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
-				ID: security.NewID("cmd"), ServerID: sid, Action: "backhaul_delete",
-				Params: map[string]string{"tunnel_id": bhID, "rahban_id": t.ID},
-				Status: "pending", CreatedAt: now, UpdatedAt: now,
-			})
+			sibID := sid + "-" + t.InterfaceName
+			_ = s.engine.Store.DeleteTunnel(sibID)
+			_ = s.engine.Store.DismissTunnel(sibID)
 		}
-	} else if t.SourceServerID != "" && t.InterfaceName != "" {
-		_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
-			ID: security.NewID("cmd"), ServerID: t.SourceServerID, Action: "tunnel_delete",
-			Params: map[string]string{"tunnel_type": string(t.Type), "interface_name": t.InterfaceName, "rahban_id": t.ID},
-			Status: "pending", CreatedAt: now, UpdatedAt: now,
-		})
 	}
-	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_delete", id, "ok", t.Name, r.RemoteAddr)
+
+	// For pre-existing discovered tunnels, only remove from OS if caller explicitly passes ?remove_os=true.
+	removeOS := !t.Discovered || r.URL.Query().Get("remove_os") == "true"
+	if removeOS {
+		now := time.Now().UTC()
+		if backhaul.MapTunnelType(string(t.Type)) != "" && !strings.HasSuffix(t.InterfaceName, ".service") {
+			bhID := strings.TrimPrefix(strings.TrimSuffix(t.InterfaceName, ".service"), "rahban-bh-")
+			if bhID == "" {
+				bhID = t.ID
+			}
+			for _, sid := range []string{t.SourceServerID, t.TargetServerID} {
+				if sid == "" {
+					continue
+				}
+				_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
+					ID: security.NewID("cmd"), ServerID: sid, Action: "backhaul_delete",
+					Params: map[string]string{"tunnel_id": bhID, "rahban_id": t.ID},
+					Status: "pending", CreatedAt: now, UpdatedAt: now,
+				})
+			}
+		} else if t.InterfaceName != "" {
+			for _, sid := range []string{t.SourceServerID, t.TargetServerID} {
+				if sid == "" {
+					continue
+				}
+				_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
+					ID: security.NewID("cmd"), ServerID: sid, Action: "tunnel_delete",
+					Params: map[string]string{"tunnel_type": string(t.Type), "interface_name": t.InterfaceName, "rahban_id": t.ID},
+					Status: "pending", CreatedAt: now, UpdatedAt: now,
+				})
+			}
+		}
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_delete", id, "ok", fmt.Sprintf("%s remove_os=%t", t.Name, removeOS), r.RemoteAddr)
 	s.engine.RecordEvent(models.Event{
 		Type: "tunnel_deleted", Severity: "warning", TunnelID: id, ServerID: t.SourceServerID,
 		Message: "تانل حذف شد: " + t.Name + " (بکاپ: " + bkp.ID + ")", Actor: p.Name,
@@ -1002,10 +1435,73 @@ func (s *Server) handleDeleteTunnel(w http.ResponseWriter, r *http.Request, p se
 }
 
 func (s *Server) handleBenchmarkTunnels(w http.ResponseWriter, _ *http.Request, p security.Principal) {
-	tuns := s.engine.Store.ListTunnels()
+	allTuns := s.engine.Store.ListTunnels()
+	srvByID := make(map[string]*models.Server)
+	for _, srv := range s.engine.Store.ListServers() {
+		srvByID[srv.ID] = srv
+	}
 	now := time.Now().UTC()
-	for _, t := range tuns {
-		// Recompute real quality score without faking health for down/unknown tunnels.
+	var tuns []*models.Tunnel
+	for _, t := range allTuns {
+		// Only benchmark Rahban-managed tunnels; never touch pre-existing discovered tunnels.
+		if t.Discovered || t.Disabled {
+			continue
+		}
+		tuns = append(tuns, t)
+		srcSrv := srvByID[t.SourceServerID]
+		dstSrv := srvByID[t.TargetServerID]
+		isOffline := func(srv *models.Server) bool {
+			return srv != nil && (srv.Status == models.StatusFailed || srv.Status == models.StatusUnknown)
+		}
+		if isOffline(srcSrv) || isOffline(dstSrv) {
+			t.Status = models.TunnelDown
+			t.PacketLossPct = 100
+			t.LatencyMs = 0
+			t.ThroughputMbps = 0
+			if isOffline(srcSrv) {
+				t.FailureReason = fmt.Sprintf("سرور مبدا (%s) آفلاین است یا Heartbeat آن متوقف شده", srcSrv.Name)
+			} else {
+				t.FailureReason = fmt.Sprintf("سرور مقصد (%s) آفلاین است یا Heartbeat آن متوقف شده", dstSrv.Name)
+			}
+			t.Score = 0
+			t.LastVerified = now
+			_ = s.engine.Store.UpsertTunnel(t)
+			continue
+		}
+		// Gate TCP dial probing to TCP-based transports so L3/UDP tunnels (GRE, IPIP, VXLAN, WireGuard, etc.)
+		// are not falsely marked down by a TCP probe.
+		isNonTCP := false
+		tLow := strings.ToLower(string(t.Type))
+		switch tLow {
+		case "gre", "ipip", "vxlan", "wireguard", "wireguard_gaming", "hysteria", "tuic", "ipx", "ipx_icmp", "ipx_bip",
+			"backhaul_ipx_icmp", "backhaul_ipx_gre", "backhaul_ipx_ipip", "backhaul_ipx_udp", "backhaul_ipx_tcp", "backhaul_ipx_bip":
+			isNonTCP = true
+		}
+		probeTarget := ""
+		if !isNonTCP {
+			if t.TunnelPort > 0 && t.SourceServerID != "" {
+				if src, ok := srvByID[t.SourceServerID]; ok && src.IP != "" && src.IP != "127.0.0.1" {
+					probeTarget = net.JoinHostPort(src.IP, strconv.Itoa(t.TunnelPort))
+				}
+			}
+			if probeTarget == "" && strings.Contains(t.RemoteEndpoint, ":") {
+				probeTarget = strings.TrimSpace(t.RemoteEndpoint)
+			}
+		}
+		if probeTarget != "" {
+			ok, lat := agent.ProbeEndpoint(probeTarget, 2*time.Second)
+			if ok {
+				t.LatencyMs = lat
+				t.PacketLossPct = 0
+				t.Status = models.TunnelHealthy
+				t.FailureReason = ""
+			} else {
+				t.PacketLossPct = 100
+				t.LatencyMs = 0
+				t.Status = models.TunnelDown
+				t.FailureReason = "عدم پاسخگویی پورت TCP: " + probeTarget
+			}
+		}
 		t.Score = tunnel.ScorePath(t)
 		t.LastVerified = now
 		_ = s.engine.Store.UpsertTunnel(t)
@@ -1019,17 +1515,234 @@ func (s *Server) handleBenchmarkTunnels(w http.ResponseWriter, _ *http.Request, 
 	}
 	bestID := ""
 	for _, t := range tuns {
-		if t.Status == models.TunnelHealthy {
+		if t.Status == models.TunnelHealthy && t.PacketLossPct < 50 && t.Score > 25 {
 			bestID = t.ID
 			break
 		}
 	}
-	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_benchmark", "all", "ok", "scored all tunnels", "")
+	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_benchmark", "managed", "ok", fmt.Sprintf("scored %d managed tunnels", len(tuns)), "")
 	s.engine.BroadcastState()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"tested_at": now,
 		"best_id":   bestID,
 		"results":   tuns,
+	})
+}
+
+type probeMatrixItem struct {
+	Family      string  `json:"family"`
+	TunnelType  string  `json:"tunnel_type"`
+	Label       string  `json:"label"`
+	Layer       string  `json:"layer"`
+	AutoForward bool    `json:"auto_forward"`
+	Status      string  `json:"status"` // pass | warn | fail
+	RTTMs       float64 `json:"rtt_ms"`
+	JitterMs    float64 `json:"jitter_ms"`
+	LossPct     float64 `json:"loss_pct"`
+	Score       float64 `json:"score"`
+	Recommended bool    `json:"recommended"`
+	Note        string  `json:"note"`
+}
+
+// handleProbeTunnelMatrix runs real ICMP and TCP probes against the selected server pair
+// and ranks every real OS-supported tunnel & transport before the user creates a tunnel.
+func (s *Server) handleProbeTunnelMatrix(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	var in struct {
+		SourceServerID string `json:"source_server_id"`
+		TargetServerID string `json:"target_server_id"`
+		Ports          string `json:"ports"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+
+	servers := s.engine.Store.ListServers()
+	var srcSrv, dstSrv *models.Server
+	if in.SourceServerID != "" {
+		srcSrv, _ = s.engine.Store.GetServer(in.SourceServerID)
+	}
+	if in.TargetServerID != "" {
+		dstSrv, _ = s.engine.Store.GetServer(in.TargetServerID)
+	}
+	if srcSrv == nil || dstSrv == nil {
+		for _, srv := range servers {
+			online := srv.Status == models.StatusHealthy || srv.Status == models.StatusStandby || srv.Status == models.StatusFailoverActive
+			if !online {
+				continue
+			}
+			if srcSrv == nil {
+				srcSrv = srv
+			} else if dstSrv == nil && srv.ID != srcSrv.ID {
+				dstSrv = srv
+			}
+		}
+	}
+	if dstSrv == nil {
+		dstSrv = srcSrv
+	}
+	if srcSrv == nil {
+		srcSrv = dstSrv
+	}
+	if dstSrv == nil || dstSrv.IP == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no registered target server available to probe"})
+		return
+	}
+
+	probeIP := dstSrv.IP
+	sshPort := dstSrv.SSHPort
+	if sshPort <= 0 {
+		sshPort = 22
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+
+	// 1. Real ICMP probe via shared preflight engine (avg RTT, jitter, packet loss)
+	pf := runRealPreflight(ctx, srcSrv.IP, probeIP, "", in.Ports, nil)
+	icmpOK := pf.AvgRTTMs > 0 || (pf.PacketLossPct == 0 && pf.TargetIP != "" && len(pf.Checks) > 0 && func() bool {
+		for _, ch := range pf.Checks {
+			if strings.Contains(strings.ToLower(ch.Name), "icmp") {
+				return ch.Status == "pass"
+			}
+		}
+		return false
+	}())
+	// 2. Real TCP handshake probe on target SSH port (measures real TCP path viability)
+	tcpOK, tcpRTT := agent.ProbeEndpoint(net.JoinHostPort(probeIP, strconv.Itoa(sshPort)), 2500*time.Millisecond)
+	// 3. Real check of any user-entered port(s) on target IP (if already open)
+	var firstPort int
+	if plist, _ := parsePortList(in.Ports, ""); len(plist) > 0 {
+		firstPort = plist[0]
+	}
+	portOK := false
+	portRTT := 0.0
+	if firstPort > 0 {
+		portOK, portRTT = agent.ProbeEndpoint(net.JoinHostPort(probeIP, strconv.Itoa(firstPort)), 1500*time.Millisecond)
+	}
+
+	bestKnownRTT := pf.AvgRTTMs
+	bestKnownLoss := pf.PacketLossPct
+	if !icmpOK && bestKnownLoss == 0 {
+		bestKnownLoss = 100
+	}
+
+	scorePath := func(ok bool, rtt, jitter, loss float64, bonus float64) float64 {
+		if !ok {
+			return 0
+		}
+		sc := 100.0 - loss*0.9 - rtt*0.18 - jitter*0.3 + bonus
+		if sc < 0 {
+			return 0
+		}
+		if sc > 100 {
+			return 100
+		}
+		return float64(int(sc*10+0.5)) / 10
+	}
+
+	candidates := []struct {
+		family string
+		ttype  string
+		label  string
+		layer  string
+		fwd    bool
+		bonus  float64
+		tcp    bool
+	}{
+		{"backhaul", "backhaul_tcpmux", "Backhaul TCPMux (SMUX)", "L4 Reverse", true, 3.0, true},
+		{"backhaul", "backhaul_rev", "Backhaul TCP Reverse", "L4 Reverse", true, 2.5, true},
+		{"backhaul", "backhaul_xtcpmux", "Backhaul XTCPMux (SMUX)", "L4 Reverse", true, 2.2, true},
+		{"backhaul", "backhaul_ws", "Backhaul WebSocket (WS)", "L4 Reverse", true, 1.8, true},
+		{"backhaul", "backhaul_wss", "Backhaul WSS (TLS)", "L4 Reverse", true, 1.5, true},
+		{"backhaul", "backhaul_wsmux", "Backhaul WSMux", "L4 Reverse", true, 1.3, true},
+		{"backhaul", "backhaul_wssmux", "Backhaul WSSMux", "L4 Reverse", true, 1.2, true},
+		{"backhaul", "backhaul_xwsmux", "Backhaul XWSMux (/data)", "L4 Reverse", true, 1.1, true},
+		{"backhaul", "backhaul_anytls", "Backhaul AnyTLS (uTLS)", "L4 Reverse", true, 1.0, true},
+		{"backhaul", "backhaul_tun", "Backhaul TUN (TCP)", "L3 TCP", true, 0.8, true},
+		{"backhaul", "backhaul_ipx_icmp", "Backhaul IPX ICMP", "L3 Raw ICMP", true, 1.6, false},
+		{"backhaul", "backhaul_ipx_gre", "Backhaul IPX GRE", "L3 Raw GRE", true, 1.4, false},
+		{"backhaul", "backhaul_ipx_ipip", "Backhaul IPX IPIP", "L3 Raw IPIP", true, 1.0, false},
+		{"backhaul", "backhaul_ipx_udp", "Backhaul IPX UDP", "L3 Raw UDP", true, 0.9, false},
+		{"backhaul", "backhaul_ipx_tcp", "Backhaul IPX Raw TCP", "L3 Raw TCP", true, 0.7, false},
+		{"backhaul", "backhaul_ipx_bip", "Backhaul IPX BIP", "L3 Raw BIP", true, 0.6, false},
+		{"kernel", "gre", "GRE (with key + nftables FWD)", "L3 Kernel", true, 1.5, false},
+		{"kernel", "ipip", "IPIP (nftables FWD)", "L3 Kernel", true, 0.5, false},
+		{"kernel", "vxlan", "VXLAN (nftables FWD)", "L2/L3 UDP", true, 0.0, false},
+		{"vpn", "wireguard", "WireGuard", "L3 UDP", false, -1.0, false},
+		{"vpn", "openvpn", "OpenVPN", "L3/L2 TLS", false, -2.0, true},
+	}
+
+	results := make([]probeMatrixItem, 0, len(candidates))
+	for _, c := range candidates {
+		item := probeMatrixItem{
+			Family:      c.family,
+			TunnelType:  c.ttype,
+			Label:       c.label,
+			Layer:       c.layer,
+			AutoForward: c.fwd,
+		}
+		if c.tcp {
+			if tcpOK {
+				item.Status = "pass"
+				item.RTTMs = tcpRTT
+				item.JitterMs = pf.JitterMs
+				item.LossPct = 0
+				item.Score = scorePath(true, tcpRTT, pf.JitterMs, 0, c.bonus)
+				if c.ttype == "openvpn" {
+					item.Status = "warn"
+					item.Note = fmt.Sprintf("TCP OK (%.0fms) — requires pre-staged config on server", tcpRTT)
+				} else if portOK {
+					item.Note = fmt.Sprintf("TCP path OK (SSH %.0fms, port %d open %.0fms)", tcpRTT, firstPort, portRTT)
+				} else {
+					item.Note = fmt.Sprintf("TCP path OK (SSH %.0fms) — ready for reverse deploy", tcpRTT)
+				}
+			} else {
+				item.Status = "fail"
+				item.LossPct = 100
+				item.Score = 0
+				item.Note = fmt.Sprintf("TCP dial to %s:%d failed", probeIP, sshPort)
+			}
+		} else {
+			if icmpOK {
+				item.Status = "pass"
+				item.RTTMs = bestKnownRTT
+				item.JitterMs = pf.JitterMs
+				item.LossPct = bestKnownLoss
+				item.Score = scorePath(true, bestKnownRTT, pf.JitterMs, bestKnownLoss, c.bonus)
+				if c.ttype == "wireguard" || c.ttype == "openvpn" {
+					item.Status = "warn"
+					item.Note = fmt.Sprintf("ICMP OK (%.0fms) — requires pre-staged config on server", bestKnownRTT)
+				} else {
+					item.Note = fmt.Sprintf("ICMP OK (%.0fms, loss %.0f%%) — auto key & port fwd ready", bestKnownRTT, bestKnownLoss)
+				}
+			} else {
+				item.Status = "fail"
+				item.LossPct = 100
+				item.Score = 0
+				item.Note = fmt.Sprintf("ICMP unreachable to %s (may be filtered or offline)", probeIP)
+			}
+		}
+		results = append(results, item)
+	}
+
+	// Sort descending by real score
+	for i := 0; i < len(results); i++ {
+		for j := i + 1; j < len(results); j++ {
+			if results[j].Score > results[i].Score {
+				results[i], results[j] = results[j], results[i]
+			}
+		}
+	}
+	if len(results) > 0 && results[0].Score > 0 {
+		results[0].Recommended = true
+	}
+
+	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_probe_matrix", dstSrv.ID, "ok", fmt.Sprintf("target=%s icmp_ok=%t tcp_ok=%t", probeIP, icmpOK, tcpOK), r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tested_at":     time.Now().UTC(),
+		"source_server": srcSrv.Name,
+		"target_server": dstSrv.Name,
+		"target_ip":     probeIP,
+		"icmp_ok":       icmpOK,
+		"tcp_ok":        tcpOK,
+		"results":       results,
 	})
 }
 
@@ -1056,21 +1769,42 @@ func (s *Server) handleGenerateTunnel(w http.ResponseWriter, r *http.Request, _ 
 		}
 	}
 
-	// Pick REAL registered source/target servers (preferring primary -> transit)
+	// Pick REAL CONNECTED registered source/target servers (preferring online healthy/standby/failover_active nodes)
 	servers := s.engine.Store.ListServers()
-	var srcIP, dstIP, srcID, dstID string
+	isOnline := func(srv *models.Server) bool {
+		return srv.Status == models.StatusHealthy || srv.Status == models.StatusStandby || srv.Status == models.StatusFailoverActive
+	}
+	var onlineServers []*models.Server
 	for _, srv := range servers {
+		if isOnline(srv) {
+			onlineServers = append(onlineServers, srv)
+		}
+	}
+	pool := onlineServers
+	if len(pool) == 0 {
+		pool = servers
+	}
+	var srcIP, dstIP, srcID, dstID string
+	for _, srv := range pool {
 		if srv.Role == models.RolePrimary && srcIP == "" {
 			srcIP, srcID = srv.IP, srv.ID
 		} else if srv.Role == models.RoleTransit && dstIP == "" {
 			dstIP, dstID = srv.IP, srv.ID
 		}
 	}
-	if srcIP == "" && len(servers) > 0 {
-		srcIP, srcID = servers[0].IP, servers[0].ID
+	if srcIP == "" && len(pool) > 0 {
+		srcIP, srcID = pool[0].IP, pool[0].ID
 	}
-	if dstIP == "" && len(servers) > 1 {
-		dstIP, dstID = servers[1].IP, servers[1].ID
+	if dstIP == "" {
+		for _, srv := range pool {
+			if srv.ID != srcID {
+				dstIP, dstID = srv.IP, srv.ID
+				break
+			}
+		}
+	}
+	if dstIP == "" && len(pool) > 0 {
+		dstIP, dstID = pool[0].IP, pool[0].ID
 	}
 	if srcIP == "" {
 		srcIP = "127.0.0.1"
@@ -1103,10 +1837,6 @@ func (s *Server) handleGenerateTunnel(w http.ResponseWriter, r *http.Request, _ 
 
 	prefix := map[models.TunnelType]string{
 		models.TunnelWireGuard:       "wg",
-		models.TunnelWireGuardGaming: "wgg",
-		models.TunnelLocalIP:         "mesh",
-		models.TunnelIPX:             "ipx",
-		models.TunnelStealthTLS:      "stls",
 		models.TunnelBackhaulRev:     "bh-rev",
 		models.TunnelBackhaulTCPMux:  "bh-tcpmux",
 		models.TunnelBackhaulXtcpmux: "bh-xtcpmux",
@@ -1117,17 +1847,16 @@ func (s *Server) handleGenerateTunnel(w http.ResponseWriter, r *http.Request, _ 
 		models.TunnelBackhaulXWsMux:  "bh-xwsmux",
 		models.TunnelBackhaulAnyTLS:  "bh-anytls",
 		models.TunnelBackhaulTUN:     "bh-tun",
-		models.TunnelIPXICMP:         "ipx-icmp",
-		models.TunnelIPXBIP:          "ipx-bip",
-		models.TunnelRatholeRev:      "rh-rev",
-		models.TunnelGostRev:         "gost-rev",
-		models.TunnelXrayRev:         "xray-rev",
+		models.TunnelBackhaulIPXICMP: "bh-icmp",
+		models.TunnelBackhaulIPXGRE:  "bh-gre",
+		models.TunnelBackhaulIPXIPIP: "bh-ipip",
+		models.TunnelBackhaulIPXUDP:  "bh-udp",
+		models.TunnelBackhaulIPXTCP:  "bh-tcp",
+		models.TunnelBackhaulIPXBIP:  "bh-bip",
 		models.TunnelGRE:             "gre",
+		models.TunnelIPIP:            "ipip",
 		models.TunnelVXLAN:           "vxlan",
-		models.TunnelHysteria:        "hy",
-		models.TunnelTUIC:            "tuic",
-		models.TunnelShadowTLS:       "shadowtls",
-		models.TunnelPaqet:           "paqet",
+		models.TunnelOpenVPN:         "ovpn",
 	}[tType]
 	if prefix == "" {
 		prefix = "tun"
@@ -1185,6 +1914,8 @@ func (s *Server) handleApplyGlobalTunnel(w http.ResponseWriter, r *http.Request,
 	var in struct {
 		TunnelID       string            `json:"tunnel_id"`
 		TunnelType     models.TunnelType `json:"tunnel_type"`
+		SourceServerID string            `json:"source_server_id"`
+		TargetServerID string            `json:"target_server_id"`
 		LocalEndpoint  string            `json:"local_endpoint"`
 		RemoteEndpoint string            `json:"remote_endpoint"`
 		InterfaceName  string            `json:"interface_name"`
@@ -1228,6 +1959,10 @@ func (s *Server) handleApplyGlobalTunnel(w http.ResponseWriter, r *http.Request,
 		}
 		if t.Status == models.TunnelDown {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cannot set a down tunnel as global primary"})
+			return
+		}
+		if t.Discovered && !in.DryRun {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "refusing to overwrite pre-existing discovered tunnel (" + t.InterfaceName + "); create a new tunnel with a fresh interface name"})
 			return
 		}
 		selectedType = t.Type
@@ -1300,23 +2035,28 @@ func (s *Server) handleApplyGlobalTunnel(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	// Never overwrite or disable pre-existing discovered tunnels (e.g. gre1 / xray-dl-relay) when applying a new tunnel.
 	updatedCount := 0
 	matchedPrimary := false
+	var activeTun *models.Tunnel
+	reqIface := strings.TrimSpace(in.InterfaceName)
+	reqSrc := strings.TrimSpace(in.SourceServerID)
+	reqDst := strings.TrimSpace(in.TargetServerID)
 	for _, t := range tuns {
-		shouldPrimary := (in.TunnelID != "" && t.ID == in.TunnelID) || (in.TunnelID == "" && t.Type == selectedType && t.Status != models.TunnelDown)
+		// Only auto-match Rahban-managed (!t.Discovered) tunnels when interface and explicitly chosen servers ALSO match.
+		// Never hijack a different interface (e.g. gre1) or a different server (e.g. offline Iran1) when creating gre5 on iran2!
+		ifaceMatches := reqIface == "" || strings.EqualFold(t.InterfaceName, reqIface)
+		srvMatches := (reqSrc == "" || t.SourceServerID == reqSrc) && (reqDst == "" || t.TargetServerID == reqDst)
+		shouldPrimary := (in.TunnelID != "" && t.ID == in.TunnelID) || (in.TunnelID == "" && !t.Discovered && t.Type == selectedType && ifaceMatches && srvMatches && t.Status != models.TunnelDown)
 		if shouldPrimary {
 			matchedPrimary = true
+			activeTun = t
 		}
 		changed := false
-		if t.IsPrimary != shouldPrimary || t.IsBackup != !shouldPrimary {
-			t.IsPrimary = shouldPrimary
-			t.IsBackup = !shouldPrimary
-			// Never delete previous tunnels — pause them temporarily so they can be restored anytime.
-			if shouldPrimary {
-				t.Disabled = false
-			} else {
-				t.Disabled = true
-			}
+		if shouldPrimary && (!t.IsPrimary || t.Disabled) {
+			t.IsPrimary = true
+			t.IsBackup = false
+			t.Disabled = false
 			changed = true
 		}
 		if in.TunnelID != "" && t.ID == in.TunnelID {
@@ -1347,18 +2087,99 @@ func (s *Server) handleApplyGlobalTunnel(w http.ResponseWriter, r *http.Request,
 		}
 	}
 
-	// If no matching tunnel exists for the chosen protocol, create a real persisted entry (status=unknown until verified)
-	if !matchedPrimary && in.TunnelID == "" && len(servers) >= 2 && strings.TrimSpace(in.InterfaceName) != "" {
+	// Extract real tunnel_port from local_endpoint / remote_endpoint (e.g. "86.54.42.78:3080" -> 3080).
+	tunPort := 0
+	for _, ep := range []string{in.LocalEndpoint, in.RemoteEndpoint} {
+		if _, portStr, err := net.SplitHostPort(strings.TrimSpace(ep)); err == nil {
+			if pn, perr := strconv.Atoi(portStr); perr == nil && pn >= 1 && pn <= 65535 {
+				tunPort = pn
+				break
+			}
+		}
+	}
+	if tunPort == 0 && backhaul.MapTunnelType(string(selectedType)) != "" {
+		tunPort = 3080
+	}
+
+	// Clean forwarding ports: remove duplicate tunnel_port from Backhaul forwarding mapping list.
+	var fwdPorts []string
+	for _, tok := range strings.Split(strings.TrimSpace(in.Ports), ",") {
+		tok = strings.TrimSpace(tok)
+		if tok == "" {
+			continue
+		}
+		if backhaul.MapTunnelType(string(selectedType)) != "" && tok == strconv.Itoa(tunPort) {
+			continue
+		}
+		fwdPorts = append(fwdPorts, tok)
+	}
+	cleanPorts := strings.Join(fwdPorts, ",")
+
+	// Create a real persisted tunnel using explicit user-selected servers if provided,
+	// otherwise strongly preferring online/connected servers (and matching Iran <-> Foreign pair).
+	if !matchedPrimary && in.TunnelID == "" && len(servers) >= 1 && strings.TrimSpace(in.InterfaceName) != "" {
+		srcID := strings.TrimSpace(in.SourceServerID)
+		targetID := strings.TrimSpace(in.TargetServerID)
+		if srcID != "" {
+			if _, ok := s.engine.Store.GetServer(srcID); !ok {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "selected source_server_id not found"})
+				return
+			}
+		}
+		if targetID != "" {
+			if _, ok := s.engine.Store.GetServer(targetID); !ok {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "selected target_server_id not found"})
+				return
+			}
+		}
+		if srcID != "" && targetID != "" && srcID == targetID {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "source_server_id and target_server_id must be different servers"})
+			return
+		}
+		if srcID == "" {
+			var onlinePool []*models.Server
+			for _, srv := range servers {
+				freshHB := srv.Simulated || (!srv.LastHeartbeat.IsZero() && time.Since(srv.LastHeartbeat) < 90*time.Second)
+				if freshHB && (srv.Status == models.StatusHealthy || srv.Status == models.StatusStandby || srv.Status == models.StatusFailoverActive) {
+					onlinePool = append(onlinePool, srv)
+				}
+			}
+			pickPool := onlinePool
+			if len(pickPool) == 0 {
+				pickPool = servers
+			}
+			srcID = pickPool[0].ID
+			if targetID == "" {
+				if len(pickPool) >= 2 {
+					targetID = pickPool[1].ID
+				} else if len(servers) >= 2 {
+					for _, srv := range servers {
+						if srv.ID != srcID {
+							targetID = srv.ID
+							break
+						}
+					}
+				}
+			}
+		} else if targetID == "" && len(servers) >= 2 {
+			for _, srv := range servers {
+				if srv.ID != srcID && (srv.Status == models.StatusHealthy || srv.Status == models.StatusStandby || srv.Status == models.StatusFailoverActive) {
+					targetID = srv.ID
+					break
+				}
+			}
+		}
 		newTun := &models.Tunnel{
 			ID:              security.NewID("tun"),
 			Name:            fmt.Sprintf("%s (%s)", strings.ToUpper(string(selectedType)), strings.TrimSpace(in.InterfaceName)),
 			Type:            selectedType,
-			SourceServerID:  servers[0].ID,
-			TargetServerID:  servers[1].ID,
+			SourceServerID:  srcID,
+			TargetServerID:  targetID,
 			InterfaceName:   strings.TrimSpace(in.InterfaceName),
 			LocalEndpoint:   strings.TrimSpace(in.LocalEndpoint),
 			RemoteEndpoint:  strings.TrimSpace(in.RemoteEndpoint),
-			Ports:           strings.TrimSpace(in.Ports),
+			TunnelPort:      tunPort,
+			Ports:           cleanPorts,
 			RoutingDeps:     in.RoutingDeps,
 			Disabled:        false,
 			Status:          models.TunnelUnknown,
@@ -1369,28 +2190,49 @@ func (s *Server) handleApplyGlobalTunnel(w http.ResponseWriter, r *http.Request,
 		}
 		_ = s.engine.Store.UpsertTunnel(newTun)
 		in.TunnelID = newTun.ID
+		activeTun = newTun
 		updatedCount = 1
+	} else if activeTun != nil {
+		if tunPort > 0 && activeTun.TunnelPort == 0 {
+			activeTun.TunnelPort = tunPort
+		}
+		if cleanPorts != "" && activeTun.Ports == "" {
+			activeTun.Ports = cleanPorts
+		}
+		_ = s.engine.Store.UpsertTunnel(activeTun)
 	}
 
-	// Enqueue allowlisted apply_route command for every managed server so agents stay synchronized.
-	now := time.Now().UTC()
-	for _, srv := range servers {
-		cmd := &models.AgentCommand{
-			ID:        security.NewID("cmd"),
-			ServerID:  srv.ID,
-			Action:    "apply_route",
-			Params: map[string]string{
-				"tunnel_type":     string(selectedType),
-				"tunnel_id":       in.TunnelID,
-				"local_endpoint":  strings.TrimSpace(in.LocalEndpoint),
-				"remote_endpoint": strings.TrimSpace(in.RemoteEndpoint),
-				"interface_name":  strings.TrimSpace(in.InterfaceName),
-			},
-			Status:    "pending",
-			CreatedAt: now,
-			UpdatedAt: now,
+	// Reject overwriting a pre-existing discovered tunnel via apply-global unless explicitly targeted via edit API.
+	if activeTun != nil && activeTun.Discovered {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "این تانل از قبل روی سرور شناسایی شده است؛ برای جلوگیری از قطع تانل‌های قبلی، لطفاً یک نام اینترفیس جدید (مثلاً gre4 یا bh-rev2) انتخاب کنید.",
+		})
+		return
+	}
+	// Dispatch real OS/Backhaul deployment command (with token, tunnel_port, ports, transport, role).
+	if activeTun != nil {
+		_ = s.dispatchTunnelDeploy(activeTun, "tunnel_create")
+	} else if len(servers) > 0 {
+		now := time.Now().UTC()
+		for _, srv := range servers {
+			_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
+				ID:       security.NewID("cmd"),
+				ServerID: srv.ID,
+				Action:   "apply_route",
+				Params: map[string]string{
+					"tunnel_type":     string(selectedType),
+					"tunnel_id":       in.TunnelID,
+					"tunnel_port":     strconv.Itoa(tunPort),
+					"ports":           cleanPorts,
+					"local_endpoint":  strings.TrimSpace(in.LocalEndpoint),
+					"remote_endpoint": strings.TrimSpace(in.RemoteEndpoint),
+					"interface_name":  strings.TrimSpace(in.InterfaceName),
+				},
+				Status:    "pending",
+				CreatedAt: now,
+				UpdatedAt: now,
+			})
 		}
-		_ = s.engine.Store.UpsertCommand(cmd)
 	}
 
 	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_apply_global", string(selectedType), "ok", in.TunnelID, r.RemoteAddr)
@@ -1468,7 +2310,16 @@ func (s *Server) handleXUIInbounds(w http.ResponseWriter, r *http.Request, _ sec
 }
 
 func (s *Server) handleTopology(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
-	writeJSON(w, http.StatusOK, tunnel.BuildTopology(s.engine.Store.ListServers(), s.engine.Store.ListTunnels()))
+	allTuns := s.engine.Store.ListTunnels()
+	showExt := s.engine.Store.GetSettings().DiscoverExternalTunnels
+	tuns := make([]*models.Tunnel, 0, len(allTuns))
+	for _, t := range allTuns {
+		if !showExt && t.Discovered {
+			continue
+		}
+		tuns = append(tuns, t)
+	}
+	writeJSON(w, http.StatusOK, tunnel.BuildTopology(s.engine.Store.ListServers(), tuns))
 }
 
 func (s *Server) handleListCFAccounts(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
@@ -2090,8 +2941,17 @@ func (s *Server) handleUpdateLB(w http.ResponseWriter, r *http.Request, p securi
 	writeJSON(w, http.StatusOK, updated)
 }
 
-func (s *Server) handleListEvents(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
-	writeJSON(w, http.StatusOK, s.engine.Store.ListEvents(80))
+func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request, _ security.Principal) {
+	limit := 120
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			if n > 500 {
+				n = 500
+			}
+			limit = n
+		}
+	}
+	writeJSON(w, http.StatusOK, s.engine.Store.ListEvents(limit))
 }
 
 func (s *Server) handleListAudit(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
@@ -2156,27 +3016,59 @@ func (s *Server) handleEnrollmentRegister(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
 	}
-	serverID := security.NewID("srv")
-	// Validate CSR signature BEFORE consuming the one-time enrollment token.
+	// Peek enrollment token first (do NOT consume until CSR signature is validated!).
+	tokHash := security.HashToken(in.Token)
+	peekTok, ok := s.engine.Store.PeekEnrollmentToken(tokHash)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired enrollment token"})
+		return
+	}
+	serverID := peekTok.ServerID
+	if serverID == "" {
+		serverID = security.NewID("srv")
+	}
 	certPEM, certRec, err := s.engine.PKI.SignAgentCSR([]byte(in.CSRPEM), serverID, 365)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	tok, ok := s.engine.Store.ConsumeEnrollmentToken(security.HashToken(in.Token), serverID)
+	// Atomically consume only after valid CSR signature verification.
+	tok, ok := s.engine.Store.ConsumeEnrollmentToken(tokHash, serverID)
 	if !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired enrollment token"})
 		return
 	}
-	_ = s.engine.Store.SaveCertificate(&certRec)
-
 	now := time.Now().UTC()
-	srv := &models.Server{
-		ID: serverID, Name: in.Name, IP: extractIP(r.RemoteAddr),
-		Role: tok.Role, Status: models.StatusUnknown, OS: in.OS, CPUCores: in.CPUCores,
-		AgentVersion: "2.0.0", CertFingerprint: certRec.Fingerprint,
-		CreatedAt: now, UpdatedAt: now, LastHeartbeat: now, LastStateChange: now,
+	var srv *models.Server
+	if tok.ServerID != "" {
+		existing, exists := s.engine.Store.GetServer(tok.ServerID)
+		if !exists {
+			// Prevent resurrecting a server that was deleted while its Agent was mid-enrollment.
+			writeJSON(w, http.StatusGone, map[string]string{"error": "bound server no longer exists"})
+			return
+		}
+		// Merge enrollment identity into the existing server record, preserving SSHUser, Region, Location, AuthSecretEnc, etc.
+		existing.OS = in.OS
+		existing.CPUCores = in.CPUCores
+		existing.AgentVersion = "2.0.0"
+		existing.CertFingerprint = certRec.Fingerprint
+		existing.UpdatedAt = now
+		if existing.SSHPort == 0 {
+			existing.SSHPort = 22
+		}
+		if existing.SSHUser == "" {
+			existing.SSHUser = "root"
+		}
+		srv = existing
+	} else {
+		srv = &models.Server{
+			ID: serverID, Name: in.Name, IP: extractIP(r.RemoteAddr), SSHPort: 22, SSHUser: "root",
+			Role: tok.Role, Status: models.StatusUnknown, OS: in.OS, CPUCores: in.CPUCores,
+			AgentVersion: "2.0.0", CertFingerprint: certRec.Fingerprint,
+			CreatedAt: now, UpdatedAt: now, LastStateChange: now,
+		}
 	}
+	_ = s.engine.Store.SaveCertificate(&certRec)
 	_ = s.engine.Store.UpsertServer(srv)
 	s.engine.RecordEvent(models.Event{
 		Type: "agent_enrolled", Severity: "info", ServerID: serverID,
@@ -2238,6 +3130,30 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 	srv.Metrics = in.Metrics
 	srv.Interfaces = in.Interfaces
 	srv.LastHeartbeat = time.Now().UTC()
+	if srv.SSHPort == 0 {
+		srv.SSHPort = 22
+	}
+	if srv.SSHUser == "" {
+		srv.SSHUser = "root"
+	}
+	// Replace loopback IP from local enrollment with the node's real non-loopback IPv4 interface address.
+	if srv.IP == "" || srv.IP == "127.0.0.1" || srv.IP == "::1" {
+		for _, nif := range in.Interfaces {
+			if nif.IsTun || nif.State != "up" {
+				continue
+			}
+			for _, cidr := range nif.IPs {
+				ip, _, err := net.ParseCIDR(cidr)
+				if err == nil && ip.To4() != nil && !ip.IsLoopback() {
+					srv.IP = ip.String()
+					break
+				}
+			}
+			if srv.IP != "" && srv.IP != "127.0.0.1" && srv.IP != "::1" {
+				break
+			}
+		}
+	}
 	// Update server status from real metrics (never assume healthy if metrics say otherwise)
 	if in.Metrics.ServiceHealthy && !in.Metrics.RecordedAt.IsZero() {
 		if srv.Status == models.StatusUnknown || srv.Status == models.StatusRecovering {
@@ -2251,10 +3167,65 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		// Prevent an agent from overwriting tunnels belonging to another server.
 		t.SourceServerID = certCN
 		t.ID = certCN + "-" + t.InterfaceName
-		// Merge with existing metadata so Ports, FailoverGroup, Priority, Disabled, IsPrimary are preserved.
+		// Deduplicate startup Core "local-<iface>" entry and merge REAL measured metrics into any
+		// Rahban-managed (!Discovered) tunnel on this server — even if an old ghost discovered card was dismissed.
+		if t.InterfaceName != "" {
+			_ = s.engine.Store.DeleteTunnel("local-" + t.InterfaceName)
+			_ = s.engine.Store.DeleteTunnel("local-svc-" + strings.TrimSuffix(t.InterfaceName, ".service"))
+			mergedIntoManaged := false
+			normIface := strings.TrimPrefix(strings.TrimSuffix(t.InterfaceName, ".service"), "rahban-bh-")
+			for _, m := range s.engine.Store.ListTunnels() {
+				if m.Discovered {
+					continue
+				}
+				if m.SourceServerID != certCN && m.TargetServerID != certCN {
+					continue
+				}
+				mIface := strings.TrimPrefix(strings.TrimSuffix(m.InterfaceName, ".service"), "rahban-bh-")
+				if m.InterfaceName == t.InterfaceName || (normIface != "" && mIface == normIface) {
+					m.LastVerified = time.Now().UTC()
+					if t.Status == models.TunnelHealthy || t.Status == models.TunnelDown {
+						m.Status = t.Status
+						m.LatencyMs = t.LatencyMs
+						m.PacketLossPct = t.PacketLossPct
+						m.FailureReason = t.FailureReason
+						m.Score = tunnel.ScorePath(m)
+					}
+					_ = s.engine.Store.UpsertTunnel(m)
+					_ = s.engine.Store.DeleteTunnel(t.ID) // Remove any stale duplicate discovered card
+					mergedIntoManaged = true
+					break
+				}
+			}
+			if mergedIntoManaged {
+				continue
+			}
+		}
+		if s.engine.Store.IsTunnelDismissed(t.ID) {
+			continue // Admin explicitly removed/dismissed this tunnel from inventory
+		}
+		// Skip registering pre-existing external (non-Rahban) tunnels unless DiscoverExternalTunnels is ON.
+		if t.Discovered && !s.engine.Store.GetSettings().DiscoverExternalTunnels {
+			continue
+		}
+		// Merge with existing metadata so Ports, FailoverGroup, Priority, Disabled, IsPrimary, Discovered are preserved.
 		if existing, exists := s.engine.Store.GetTunnel(t.ID); exists {
 			existing.LastVerified = time.Now().UTC()
-			if existing.Status == models.TunnelUnknown {
+			if t.Discovered {
+				existing.Discovered = true
+			}
+			if t.LocalEndpoint != "" && existing.LocalEndpoint == "" {
+				existing.LocalEndpoint = t.LocalEndpoint
+			}
+			if t.RemoteEndpoint != "" && existing.RemoteEndpoint == "" {
+				existing.RemoteEndpoint = t.RemoteEndpoint
+			}
+			if t.Status == models.TunnelHealthy || t.Status == models.TunnelDown {
+				existing.Status = t.Status
+				existing.LatencyMs = t.LatencyMs
+				existing.PacketLossPct = t.PacketLossPct
+				existing.FailureReason = t.FailureReason
+			} else if existing.Status == models.TunnelUnknown {
 				existing.FailureReason = t.FailureReason
 			}
 			_ = s.engine.Store.UpsertTunnel(existing)
@@ -2269,7 +3240,24 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListCommands(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
-	writeJSON(w, http.StatusOK, s.engine.Store.ListCommands(100))
+	cmds := s.engine.Store.ListCommands(100)
+	redacted := make([]*models.AgentCommand, 0, len(cmds))
+	for _, c := range cmds {
+		cp := *c
+		if len(c.Params) > 0 {
+			p := make(map[string]string, len(c.Params))
+			for k, v := range c.Params {
+				if k == "token" || k == "password" || k == "secret" {
+					p[k] = security.MaskSecret(v)
+				} else {
+					p[k] = v
+				}
+			}
+			cp.Params = p
+		}
+		redacted = append(redacted, &cp)
+	}
+	writeJSON(w, http.StatusOK, redacted)
 }
 
 func (s *Server) handleAgentCommandResult(w http.ResponseWriter, r *http.Request) {
@@ -2312,29 +3300,104 @@ func (s *Server) handleAgentCommandResult(w http.ResponseWriter, r *http.Request
 	cmd.UpdatedAt = now
 	_ = s.engine.Store.UpsertCommand(cmd)
 
-	// Reflect real execution outcome on the associated Rahban tunnel if present.
+	// Reflect real execution outcome on the associated Rahban tunnel and record self-healing experience.
+	var diag healing.ErrorDiagnosis
+	if in.Status == "failed" {
+		diag = healing.DiagnoseCommandError(in.Result)
+	}
 	if rahbanID := cmd.Params["rahban_id"]; rahbanID != "" {
 		if tun, exists := s.engine.Store.GetTunnel(rahbanID); exists {
 			tun.LastVerified = now
 			if in.Status == "succeeded" {
+				s.engine.Healing.RecordOutcome(tun.ID, cmd.Params["self_healed"], true)
 				if cmd.Action == "backhaul_deploy" || cmd.Action == "tunnel_create" || cmd.Action == "tunnel_update" || cmd.Action == "apply_route" || cmd.Action == "restart_tunnel" || cmd.Action == "restart_service" {
-					tun.Status = models.TunnelHealthy
-					tun.FailureReason = ""
+					// Never mark a dual-server tunnel healthy while the peer side's command is still pending or failed.
+					peerIncomplete := false
+					if tun.TargetServerID != "" && tun.TargetServerID != tun.SourceServerID {
+						for _, other := range s.engine.Store.ListCommands(100) {
+							if other.ID == cmd.ID || other.Params["rahban_id"] != tun.ID || other.Action != cmd.Action {
+								continue
+							}
+							if other.ServerID == tun.SourceServerID || other.ServerID == tun.TargetServerID {
+								if other.Status != "succeeded" {
+									peerIncomplete = true
+									break
+								}
+							}
+						}
+					}
+					if peerIncomplete {
+						tun.Status = models.TunnelUnknown
+						tun.FailureReason = "waiting for peer server confirmation"
+					} else {
+						tun.Status = models.TunnelHealthy
+						tun.FailureReason = ""
+					}
 				} else if cmd.Action == "backhaul_stop" {
 					tun.Status = models.TunnelDown
 					tun.FailureReason = "paused by admin"
 				}
 			} else if in.Status == "failed" {
+				s.engine.Healing.RecordOutcome(tun.ID, diag.Signature, false)
 				tun.Status = models.TunnelDown
 				tun.FailureReason = security.RedactLog(in.Result)
+
+				// One-shot safe auto-remediation ONLY for managed (non-discovered) tunnels.
+				// Guarded by cmd.Params["self_healed"] == "" so retry loops are impossible.
+				if !tun.Discovered && cmd.Params["self_healed"] == "" && diag.Signature == "gre_key_collision" &&
+					(cmd.Action == "tunnel_create" || cmd.Action == "tunnel_update" || cmd.Action == "apply_route") &&
+					strings.EqualFold(string(tun.Type), "gre") && cmd.Params["gre_key"] == "" {
+					retryParams := make(map[string]string, len(cmd.Params)+2)
+					for k, v := range cmd.Params {
+						retryParams[k] = v
+					}
+					retryParams["gre_key"] = healing.DeterministicGREKey(tun.InterfaceName)
+					retryParams["self_healed"] = diag.Signature
+					retryCmd := &models.AgentCommand{
+						ID:        security.NewID("cmd"),
+						ServerID:  cmd.ServerID,
+						Action:    cmd.Action,
+						Params:    retryParams,
+						Status:    "pending",
+						CreatedAt: now,
+						UpdatedAt: now,
+					}
+					_ = s.engine.Store.UpsertCommand(retryCmd)
+					s.engine.RecordEvent(models.Event{
+						Type:     "self_healing_auto_fix",
+						Severity: "warning",
+						ServerID: certCN,
+						TunnelID: tun.ID,
+						Message:  fmt.Sprintf("خودترمیمی هوشمند: تداخل GRE شناسایی شد و تلاش مجدد با کلید یکتای %s صف‌بندی شد", retryParams["gre_key"]),
+						Details:  diag.Summary,
+						Actor:    "self-healing-engine",
+					})
+				}
 			}
 			_ = s.engine.Store.UpsertTunnel(tun)
 		}
 	}
+	if cmd.Action == "split_apply" || cmd.Action == "split_disable" {
+		scfg := s.engine.Store.GetTrafficSplit()
+		switch {
+		case cmd.Action == "split_disable" && in.Status == "succeeded":
+			scfg.DataPlaneStatus = "disabled"
+		case cmd.Action == "split_apply" && in.Status == "succeeded":
+			scfg.DataPlaneStatus = "applied"
+		case in.Status == "failed":
+			scfg.DataPlaneStatus = "failed"
+		}
+		scfg.AppliedAt = now.Format(time.RFC3339)
+		_ = s.engine.Store.SaveTrafficSplit(scfg)
+	}
 
 	sev := "info"
+	evDetails := cmd.Result
 	if in.Status == "failed" {
 		sev = "error"
+		if diag.Summary != "" {
+			evDetails = diag.Summary + " | " + cmd.Result
+		}
 	}
 	s.engine.RecordEvent(models.Event{
 		Type:     "command_" + in.Status,
@@ -2342,7 +3405,7 @@ func (s *Server) handleAgentCommandResult(w http.ResponseWriter, r *http.Request
 		ServerID: certCN,
 		TunnelID: cmd.Params["rahban_id"],
 		Message:  fmt.Sprintf("نتیجه اجرای دستور %s روی سرور: %s", cmd.Action, in.Status),
-		Details:  cmd.Result,
+		Details:  evDetails,
 		Actor:    "agent:" + certCN,
 	})
 	s.engine.BroadcastState()
@@ -2350,6 +3413,17 @@ func (s *Server) handleAgentCommandResult(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleDiscoverLocalTunnels(w http.ResponseWriter, _ *http.Request, p security.Principal) {
+	if !s.engine.Store.GetSettings().DiscoverExternalTunnels {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":     "disabled",
+			"discovered": 0,
+			"added":      0,
+			"tunnels":    []any{},
+			"note":       "شناسایی تانل‌های خارجی/قبلی خاموش است. برای شناسایی فقط‌خواندنی و نمایش آن‌ها، گزینه «شناسایی تانل‌های قبلی» را روشن کنید.",
+		})
+		return
+	}
+	_ = s.engine.Store.ClearDismissedTunnelsPrefix("local-")
 	found, added := s.engine.DiscoverLocalTunnels(p.Name)
 	s.engine.BroadcastState()
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -2429,6 +3503,104 @@ func (s *Server) handleUpdateTrafficSplit(w http.ResponseWriter, r *http.Request
 		}
 	}
 	computed := tunnel.ComputeSplitShares(in, s.engine.Store.ListTunnels())
+	now := time.Now().UTC()
+	computed.AppliedAt = now.Format(time.RFC3339)
+
+	// Dispatch real nftables data-plane commands to affected servers.
+	allTuns := s.engine.Store.ListTunnels()
+	tunByID := make(map[string]*models.Tunnel, len(allTuns))
+	for _, t := range allTuns {
+		tunByID[t.ID] = t
+	}
+	allSrvs := s.engine.Store.ListServers()
+	srvByID := make(map[string]*models.Server, len(allSrvs))
+	for _, srv := range allSrvs {
+		srvByID[srv.ID] = srv
+	}
+	var cmdIDs []string
+	if !computed.Enabled {
+		computed.DataPlaneStatus = "disabled"
+		for _, srv := range allSrvs {
+			cid := security.NewID("cmd")
+			_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
+				ID: cid, ServerID: srv.ID, Action: "split_disable",
+				Params: map[string]string{}, Status: "pending", CreatedAt: now, UpdatedAt: now,
+			})
+			cmdIDs = append(cmdIDs, cid)
+		}
+	} else {
+		// Group targets by source server ID so each Iran/entry node splits traffic across its real healthy peers.
+		bySrc := make(map[string][]string)
+		portsBySrc := make(map[string]map[string]bool)
+		for _, r := range computed.Rules {
+			if !r.Enabled || r.TunnelID == "" {
+				continue
+			}
+			t, ok := tunByID[r.TunnelID]
+			if !ok || t.Disabled || t.SourceServerID == "" {
+				continue
+			}
+			share := computed.ActiveShares[t.ID]
+			if share <= 0 {
+				continue
+			}
+			peerIP := ""
+			if len(t.RoutingDeps) > 0 {
+				_, dstCIDR := pairTunnelCIDRs(strings.TrimSpace(t.RoutingDeps[0]))
+				if dstCIDR != "" {
+					peerIP = strings.SplitN(dstCIDR, "/", 2)[0]
+				}
+			}
+			if peerIP == "" {
+				if dstSrv, ok := srvByID[t.TargetServerID]; ok && dstSrv.IP != "" {
+					peerIP = dstSrv.IP
+				}
+			}
+			if peerIP == "" {
+				continue
+			}
+			pctInt := int(share + 0.5)
+			if pctInt < 1 {
+				pctInt = 1
+			}
+			match := strings.TrimSpace(r.Match)
+			if match == "" {
+				match = "all"
+			}
+			bySrc[t.SourceServerID] = append(bySrc[t.SourceServerID], fmt.Sprintf("%s:%d:%s", peerIP, pctInt, match))
+			if portsBySrc[t.SourceServerID] == nil {
+				portsBySrc[t.SourceServerID] = make(map[string]bool)
+			}
+			for _, pTok := range strings.FieldsFunc(t.Ports, func(c rune) bool { return c == ',' || c == ' ' || c == ';' }) {
+				if pTok != "" {
+					portsBySrc[t.SourceServerID][pTok] = true
+				}
+			}
+		}
+		if len(bySrc) == 0 {
+			computed.DataPlaneStatus = "no_healthy_targets"
+		} else {
+			computed.DataPlaneStatus = "queued"
+			for sid, targets := range bySrc {
+				var pList []string
+				for pk := range portsBySrc[sid] {
+					pList = append(pList, pk)
+				}
+				cid := security.NewID("cmd")
+				_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
+					ID: cid, ServerID: sid, Action: "split_apply",
+					Params: map[string]string{
+						"mode":    computed.AffinityMode,
+						"ports":   strings.Join(pList, ","),
+						"targets": strings.Join(targets, ","),
+					},
+					Status: "pending", CreatedAt: now, UpdatedAt: now,
+				})
+				cmdIDs = append(cmdIDs, cid)
+			}
+		}
+	}
+
 	if err := s.engine.Store.SaveTrafficSplit(computed); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -2440,10 +3612,10 @@ func (s *Server) handleUpdateTrafficSplit(w http.ResponseWriter, r *http.Request
 	s.engine.RecordEvent(models.Event{
 		Type:     "traffic_split_updated",
 		Severity: "info",
-		Message:  fmt.Sprintf("تفکیک مسیر تانل‌ها %s شد (تعداد قوانین: %d)", statusTxt, len(computed.Rules)),
+		Message:  fmt.Sprintf("تفکیک مسیر تانل‌ها %s شد (تعداد قوانین: %d، وضعیت Data-Plane: %s)", statusTxt, len(computed.Rules), computed.DataPlaneStatus),
 		Actor:    p.Name,
 	})
-	s.engine.RecordAudit(p.Name, string(p.Role), "traffic_split_update", "global", "ok", statusTxt, r.RemoteAddr)
+	s.engine.RecordAudit(p.Name, string(p.Role), "traffic_split_update", "global", "ok", fmt.Sprintf("%s cmds=%d", statusTxt, len(cmdIDs)), r.RemoteAddr)
 	s.engine.BroadcastState()
 	writeJSON(w, http.StatusOK, computed)
 }
@@ -2456,6 +3628,7 @@ func (s *Server) handleTrafficAudit(w http.ResponseWriter, _ *http.Request, _ se
 func (s *Server) handleAddTrafficRecord(w http.ResponseWriter, r *http.Request, p security.Principal) {
 	var in struct {
 		ServerID           string  `json:"server_id"`
+		TunnelID           string  `json:"tunnel_id"`
 		RealPayloadGB      float64 `json:"real_payload_gb"`
 		TunnelRawGB        float64 `json:"tunnel_raw_gb"`
 		DatacenterBilledGB float64 `json:"datacenter_billed_gb"`
@@ -2470,6 +3643,16 @@ func (s *Server) handleAddTrafficRecord(w http.ResponseWriter, r *http.Request, 
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "server not found"})
 		return
 	}
+	tunName := ""
+	tunID := strings.TrimSpace(in.TunnelID)
+	if tunID != "" {
+		if t, tok := s.engine.Store.GetTunnel(tunID); tok {
+			tunName = t.Name
+		} else {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "tunnel not found"})
+			return
+		}
+	}
 	if in.RealPayloadGB < 0 || in.TunnelRawGB < 0 || in.DatacenterBilledGB < 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "traffic values must be non-negative"})
 		return
@@ -2478,6 +3661,8 @@ func (s *Server) handleAddTrafficRecord(w http.ResponseWriter, r *http.Request, 
 		ID:                 security.NewID("trf"),
 		ServerID:           srv.ID,
 		ServerName:         srv.Name,
+		TunnelID:           tunID,
+		TunnelName:         tunName,
 		Location:           srv.Location,
 		RealPayloadGB:      in.RealPayloadGB,
 		TunnelRawGB:        in.TunnelRawGB,
@@ -2491,7 +3676,7 @@ func (s *Server) handleAddTrafficRecord(w http.ResponseWriter, r *http.Request, 
 	}
 	sum := traffic.ComputeAudit(s.engine.Store.ListServers(), s.engine.Store.ListTrafficRecords())
 	for _, it := range sum.Items {
-		if it.ServerID == srv.ID && it.RatioAnomaly {
+		if it.ServerID == srv.ID && it.TunnelID == tunID && it.RatioAnomaly {
 			s.engine.RecordEvent(models.Event{
 				Type:     "traffic_billing_anomaly",
 				Severity: "warning",
@@ -2535,6 +3720,11 @@ func (s *Server) handleBackhaulDeploy(w http.ResponseWriter, r *http.Request, p 
 	if in.Role != "client" {
 		in.Role = "server"
 	}
+	if in.PlanRequest.LocalIP == "" && in.ServerID != "" {
+		if srv, ok := s.engine.Store.GetServer(in.ServerID); ok && srv.IP != "" {
+			in.PlanRequest.LocalIP = srv.IP
+		}
+	}
 	plan, tok, err := backhaul.BuildPlan(in.PlanRequest)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -2556,6 +3746,7 @@ func (s *Server) handleBackhaulDeploy(w http.ResponseWriter, r *http.Request, p 
 				"tunnel_id":   plan.ID,
 				"transport":   plan.Transport,
 				"role":        in.Role,
+				"local_ip":    in.PlanRequest.LocalIP,
 				"server_ip":   in.PlanRequest.ServerIP,
 				"tunnel_port": fmt.Sprintf("%d", in.PlanRequest.TunnelPort),
 				"ports":       strings.Join(in.PlanRequest.Ports, ","),

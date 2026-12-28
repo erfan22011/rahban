@@ -68,6 +68,8 @@ func ClassifyInterface(name string) (models.TunnelType, bool) {
 		return models.TunnelBackhaulWSS, true
 	case strings.HasPrefix(n, "bh-anytls"):
 		return models.TunnelBackhaulAnyTLS, true
+	case strings.HasPrefix(n, "bh-"), strings.HasPrefix(n, "backhaul-"):
+		return models.TunnelBackhaulTUN, true
 	case strings.HasPrefix(n, "rh-rev"), strings.HasPrefix(n, "rathole-rev"):
 		return models.TunnelRatholeRev, true
 	case strings.HasPrefix(n, "gost-rev"):
@@ -93,7 +95,7 @@ func ClassifyInterface(name string) (models.TunnelType, bool) {
 func ClassifyService(unitName string) (models.TunnelType, bool) {
 	u := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(unitName), ".service"))
 	switch {
-	case strings.HasPrefix(u, "xray-rev"):
+	case strings.HasPrefix(u, "xray-rev"), strings.HasPrefix(u, "xray-dl-relay"), strings.HasPrefix(u, "xray-relay"), strings.HasPrefix(u, "xray-tun"):
 		return models.TunnelXrayRev, true
 	case strings.HasPrefix(u, "wg-quick@"):
 		if strings.Contains(u, "game") {
@@ -185,20 +187,54 @@ func DiscoverLocalInterfaces(serverID string) ([]models.NetInterface, []models.T
 			IsTun: isTun,
 		})
 		if isTun {
-			tunnels = append(tunnels, models.Tunnel{
+			t := models.Tunnel{
 				ID:              serverID + "-" + iface.Name,
 				Name:            iface.Name + " (" + string(tType) + ")",
 				Type:            tType,
 				SourceServerID:  serverID,
 				InterfaceName:   iface.Name,
 				Status:          models.TunnelUnknown, // NEVER assume healthy from existence alone
-				AutoHealEnabled: true,
+				Discovered:      true,                 // Pre-existing tunnel: read-only until admin opts in
+				AutoHealEnabled: false,
 				LastVerified:    now,
 				FailureReason:   "pending connectivity verification",
-			})
+			}
+			if len(ips) > 0 {
+				t.LocalEndpoint = ips[0]
+				if peer := inferSlash30Peer(ips[0]); peer != "" {
+					t.RemoteEndpoint = peer
+				}
+			}
+			tunnels = append(tunnels, t)
 		}
 	}
 	return netIfs, tunnels
+}
+
+// inferSlash30Peer computes the peer IP of a /30 point-to-point IPv4 tunnel address
+// (e.g. "10.237.43.2/30" -> "10.237.43.1"). Returns "" for any other CIDR.
+func inferSlash30Peer(cidr string) string {
+	ip, ipNet, err := net.ParseCIDR(strings.TrimSpace(cidr))
+	if err != nil {
+		return ""
+	}
+	ones, bits := ipNet.Mask.Size()
+	if bits != 32 || ones != 30 {
+		return ""
+	}
+	v4 := ip.To4()
+	if v4 == nil {
+		return ""
+	}
+	switch v4[3] % 4 {
+	case 1:
+		v4[3]++
+	case 2:
+		v4[3]--
+	default:
+		return ""
+	}
+	return v4.String()
 }
 
 // DiscoverLocalServices safely lists running Linux systemd services (read-only)
@@ -236,6 +272,7 @@ func DiscoverLocalServices(serverID string) []models.Tunnel {
 			SourceServerID:  serverID,
 			InterfaceName:   unit,
 			Status:          models.TunnelUnknown, // NEVER assume healthy from running unit alone
+			Discovered:      true,                 // Pre-existing service: read-only until admin opts in
 			AutoHealEnabled: false,                // Discovered legacy services default to read-only until admin opts in
 			LastVerified:    now,
 			FailureReason:   "discovered existing service (pending connectivity verification)",

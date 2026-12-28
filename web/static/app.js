@@ -6,7 +6,7 @@ const i18n = {
     themeDark: "تاریک",
     nav: {
       overview: "نمای کلی",
-      monitoring: "مانیتورینگ و تعویض تانل",
+      monitoring: "مانیتورینگ",
       servers: "سرورها",
       tunnels: "تانل‌ها",
       topology: "توپولوژی شبکه",
@@ -18,7 +18,7 @@ const i18n = {
     },
     titles: {
       overview: ["نمای کلی سیستم", "پایش لحظه‌ای سرورها، تانل‌های چندگانه و وضعیت خودترمیمی"],
-      monitoring: ["مانیتورینگ اختصاصی و تعویض تانل", "تست عملکرد همه تانل‌ها و اعمال یک تانل انتخابی روی تمام سرورها"],
+      monitoring: ["مانیتورینگ زنده", "پایش لحظه‌ای کیفیت، ترافیک عبوری و زمان قطعی/وصلی تانل‌های راهبان"],
       servers: ["مدیریت سرورها", "وضعیت سلامت، منابع و شبیه‌سازی Failover و بازگشت به Standby"],
       tunnels: ["تانل‌ها و مسیرها", "کشف خودکار و خودترمیمی تانل‌های WireGuard، Gaming WG، Local-IP، IPX، TLS و سایر تانل‌ها"],
       topology: ["توپولوژی پویای شبکه", "گراف زنده ارتباط بین سرورها و کیفیت مسیرهای اصلی و پشتیبان"],
@@ -48,7 +48,7 @@ const i18n = {
       healthy: "سالم", failover_active: "فعال (Failover)", standby: "Standby",
       suspect: "مشکوک", degraded: "تضعیف‌شده", failed: "خراب", down: "قطع",
       recovering: "در حال بازیابی", verified: "تأییدشده", restored: "بازیابی‌شده",
-      unknown: "در انتظار Agent",
+      unknown: "آفلاین / بی‌ارتباط",
     },
     btnSimFail: "شبیه‌سازی خرابی", btnRecover: "بازیابی",
     btnActivate: "اتصال دستی", btnHeal: "خودترمیمی",
@@ -61,7 +61,7 @@ const i18n = {
     themeDark: "Dark",
     nav: {
       overview: "Overview",
-      monitoring: "Monitoring & Switch",
+      monitoring: "Monitoring",
       servers: "Servers",
       tunnels: "Tunnels",
       topology: "Topology",
@@ -73,7 +73,7 @@ const i18n = {
     },
     titles: {
       overview: ["System Overview", "Real-time server monitoring, multi-tunnel health & self-healing"],
-      monitoring: ["Monitoring & Tunnel Switcher", "Benchmark all tunnels and apply one primary tunnel across all servers"],
+      monitoring: ["Live Monitoring", "Real-time tunnel quality, throughput, and outage timeline"],
       servers: ["Server Inventory", "Health status, resources, failover controls & standby recovery"],
       tunnels: ["Tunnels & Paths", "Multi-protocol discovery, live throughput & manual path switching"],
       topology: ["Network Topology", "Dynamic live graph of servers, primary & backup tunnel routes"],
@@ -103,7 +103,7 @@ const i18n = {
       healthy: "Healthy", failover_active: "Failover Active", standby: "Standby",
       suspect: "Suspect", degraded: "Degraded", failed: "Failed", down: "Down",
       recovering: "Recovering", verified: "Verified", restored: "Restored",
-      unknown: "Awaiting Agent",
+      unknown: "Pending check",
     },
     btnSimFail: "Simulate Failure", btnRecover: "Recover",
     btnActivate: "Activate", btnHeal: "Auto-Heal",
@@ -202,7 +202,10 @@ function applyThemeAndLang() {
   setText("#sub-set-infra h3", "بازیابی سطح Provider / OOB (پیش‌فرض: خاموش)", "Provider / OOB Power Recovery (Default: OFF)");
   setText("#best-tunnel-card h3", "پیشنهاد بهترین مسیر فعلی", "Best Active Route Recommendation");
   const tunActHeads = document.querySelectorAll("#sub-tun-active .card h3");
-  if (tunActHeads[1]) tunActHeads[1].textContent = currentLang === "en" ? "Active Tunnels & Route Management" : "تانل‌های فعال و مدیریت مسیر";
+  if (tunActHeads[1]) {
+    const titleSpan = tunActHeads[1].querySelector("span:not(.pill)");
+    if (titleSpan) titleSpan.textContent = currentLang === "en" ? "Active Tunnels & Route Management" : "تانل‌های فعال و مدیریت مسیر";
+  }
   const optHeads = document.querySelectorAll("#sub-tun-opt .card h3");
   if (optHeads[1]) optHeads[1].textContent = currentLang === "en" ? "Optional 3X-UI / Xray Monitor (Default: OFF)" : "پایش اختیاری 3X-UI / Xray (پیش‌فرض: خاموش)";
   const secHeads = document.querySelectorAll("#sub-set-security .card h3");
@@ -245,9 +248,9 @@ function applyThemeAndLang() {
   };
   setHeaders("#tab-backups thead th", ["نسخه", "سرور", "دسته", "حجم", "وضعیت", "تاریخ", "عملیات"], ["Version", "Server", "Category", "Size", "Status", "Date", "Actions"]);
   setHeaders("#tab-lb thead th", ["سرور", "فعال", "وزن", "سهم ترافیک", "امتیاز سلامت", "اتصالات فعال"], ["Server", "Enabled", "Weight", "Share", "Health Score", "Active Conns"]);
-  setHeaders("#sub-tun-active thead th", ["نام", "پروتکل", "وضعیت", "ترافیک زنده", "امتیاز", "Latency / Jitter / Loss", "عملیات"], ["Name", "Protocol", "Status", "Live Traffic", "Score", "Latency / Jitter / Loss", "Actions"]);
+  // Tunnels section uses modern card grid (#tunnels-grid) instead of a table.
   setHeaders("#tab-servers thead th", ["نام", "IP", "نقش", "وضعیت", "خودترمیمی", "CPU / RAM", "Latency / Loss", "عملیات"], ["Name", "IP", "Role", "Status", "Auto-Heal", "CPU / RAM", "Latency / Loss", "Actions"]);
-  setHeaders("#traffic-audit-card thead th", ["سرور", "Real (GB)", "Tunnel Raw (GB)", "Overhead", "DC Billed (GB)", "ضریب", "وضعیت"], ["Server", "Real (GB)", "Tunnel Raw (GB)", "Overhead", "DC Billed (GB)", "Multiplier", "Status"]);
+  setHeaders("#traffic-audit-card thead th", ["سرور / تانل", "Real (GB)", "Tunnel Raw (GB)", "Overhead", "DC Billed (GB)", "ضریب", "درصد ضریب", "وضعیت"], ["Server / Tunnel", "Real (GB)", "Tunnel Raw (GB)", "Overhead", "DC Billed (GB)", "Multiplier", "Multiplier %", "Status"]);
   const lbLbl = document.getElementById("lb-state-label");
   if (lbLbl) {
     const on = document.getElementById("lb-enabled")?.checked;
@@ -345,7 +348,7 @@ document.getElementById("btn-generate-tunnel")?.addEventListener("click", genera
 document.getElementById("global-tunnel-select")?.addEventListener("change", fillTunnelParams);
 document.getElementById("gt-type")?.addEventListener("change", syncProtocolToTunnel);
 // Hide Confirm button whenever any parameter is edited so unverified values cannot be applied
-["gt-local", "gt-remote", "gt-iface", "gt-routes", "gt-ports", "gt-family", "gt-type", "global-tunnel-select"].forEach((id) => {
+["gt-local", "gt-remote", "gt-iface", "gt-routes", "gt-ports", "gt-family", "gt-type", "gt-src-server", "gt-dst-server", "global-tunnel-select"].forEach((id) => {
   document.getElementById(id)?.addEventListener("input", () => {
     document.getElementById("btn-apply-global-tunnel")?.classList.add("hidden");
   });
@@ -437,6 +440,8 @@ async function refreshAll() {
       api("/api/v1/commands").catch(() => []),
     ]);
     hideLogin();
+    lastEventsCache = events || [];
+    lastBackupsCache = backups || [];
     renderOverview(summary, servers, events);
     renderServers(servers);
     renderTunnels(tunnels);
@@ -456,11 +461,54 @@ async function refreshAll() {
   }
 }
 
+function roleLabel(role) {
+  const r = String(role || "").toLowerCase();
+  if (currentLang === "en") {
+    if (r === "primary") return "Primary";
+    if (r === "standby") return "Standby";
+    if (r === "transit") return "Transit";
+    if (r === "edge") return "Edge";
+    return role || "—";
+  }
+  if (r === "primary") return "اصلی";
+  if (r === "standby") return "پشتیبان";
+  if (r === "transit") return "واسط / خارج";
+  if (r === "edge") return "لبه شبکه";
+  return role || "—";
+}
+
+function serverIssueReason(s) {
+  if (!s) return "";
+  if (s.status === "healthy" || s.status === "failover_active") return "";
+  const en = currentLang === "en";
+  if (s.last_heartbeat) {
+    const dt = new Date(s.last_heartbeat);
+    if (!Number.isNaN(dt.getTime()) && dt.getFullYear() > 2000) {
+      const ageSec = Math.max(0, Math.round((Date.now() - dt.getTime()) / 1000));
+      if (ageSec > 90) {
+        const mins = Math.floor(ageSec / 60);
+        const ageTxt = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m ${ageSec % 60}s`;
+        return en ? `No heartbeat for ${ageTxt} (agent offline)` : `هارت‌بیت متوقف شده (${ageTxt} پیش — آفلاین)`;
+      }
+    }
+  }
+  if (s.status === "failed") {
+    return en ? "Connection or health check failed" : "قطع ارتباط یا شکست بررسی سلامت";
+  }
+  if (s.metrics && Number(s.metrics.packet_loss_percent || 0) >= 50) {
+    return en ? `High packet loss (${Number(s.metrics.packet_loss_percent).toFixed(0)}%)` : `پکت‌لاس بالا (${Number(s.metrics.packet_loss_percent).toFixed(0)}%)`;
+  }
+  return en ? "Waiting for first agent heartbeat" : "در انتظار دریافت اولین Heartbeat از ایجنت";
+}
+
+let _ovKpiSig = "", _ovSrvSig = "", _ovEvSig = "";
 function renderOverview(s, servers, events) {
   const dict = i18n[currentLang] || i18n.fa;
-  document.getElementById("sim-badge").textContent = s.simulation_mode
-    ? dict.simMode
-    : dict.liveMode;
+  const simEl = document.getElementById("sim-badge");
+  if (simEl) {
+    simEl.textContent = s.simulation_mode ? dict.simMode : "Live";
+    simEl.className = s.simulation_mode ? "pill pill-warn" : "pill pill-ok";
+  }
   const lbValueHtml = s.lb_enabled
     ? `<span>${esc(dict.lbOn)}</span><span class="pill pill-ok">Active</span>`
     : `<span>${esc(dict.lbOff)}</span><span class="pill pill-info">${esc(dict.lbDefault)}</span>`;
@@ -484,21 +532,59 @@ function renderOverview(s, servers, events) {
     [dict.kpis.cpu, `<span class="ltr-num">${esc(`${Number(s.avg_cpu_percent).toFixed(1)}%`)}</span>`, ic.cpu],
     [dict.kpis.lb, lbValueHtml, ic.lb],
   ];
-  document.getElementById("kpi-cards").innerHTML = kpis
+  const kpiHtml = kpis
     .map(([l, v, icon]) => `<div class="card kpi-card"><div class="kpi-top"><div class="kpi-label">${esc(l)}</div>${icon}</div><div class="kpi-value">${v}</div></div>`)
     .join("");
+  if (kpiHtml !== _ovKpiSig) {
+    document.getElementById("kpi-cards").innerHTML = kpiHtml;
+    _ovKpiSig = kpiHtml;
+  }
 
-  document.getElementById("overview-servers").innerHTML = servers
-    .map((x) => `<div class="mini-row"><div><strong>${esc(x.name)}</strong><div class="muted ltr-num">${esc(x.ip)} • ${esc(x.role)}</div></div>${statusPill(x.status)}</div>`)
-    .join("");
+  const srvHtml = (servers || []).map((x) => {
+    const cpu = Math.min(100, Math.max(0, Number((x.metrics && x.metrics.cpu_percent) || 0)));
+    const ram = Math.min(100, Math.max(0, Number((x.metrics && x.metrics.ram_percent) || 0)));
+    const err = serverIssueReason(x);
+    return `<div class="ov-srv-row">
+      <div class="ov-srv-main">
+        <div class="ov-srv-head">
+          <strong>${esc(x.name)}</strong>
+          <span class="pill pill-info" style="font-size:10px;padding:1px 7px;">${esc(roleLabel(x.role))}</span>
+          <span class="muted ltr-num" style="font-size:11px;">${esc(x.ip)}</span>
+        </div>
+        ${err ? `<div class="ov-err-line">${esc(err)}</div>` : `<div class="mini-bars">
+          <div class="mini-bar"><span>CPU ${cpu.toFixed(0)}%</span><div class="mini-bar-track"><div class="mini-bar-fill" style="width:${cpu.toFixed(0)}%;background:#38bdf8;"></div></div></div>
+          <div class="mini-bar"><span>RAM ${ram.toFixed(0)}%</span><div class="mini-bar-track"><div class="mini-bar-fill" style="width:${ram.toFixed(0)}%;background:#6366f1;"></div></div></div>
+        </div>`}
+      </div>
+      ${statusPill(x.status)}
+    </div>`;
+  }).join("");
+  if (srvHtml !== _ovSrvSig) {
+    document.getElementById("overview-servers").innerHTML = srvHtml;
+    _ovSrvSig = srvHtml;
+  }
 
-  document.getElementById("overview-events").innerHTML = events.slice(0, 6)
-    .map((e) => `<div class="event-item"><div><div>${esc(e.message)}</div><div class="muted">${esc(fmtDate(e.created_at))}</div></div>${e.simulated ? '<span class="pill pill-warn">Sim</span>' : ''}</div>`)
-    .join("");
+  const evHtml = (events || []).slice(0, 6).map((e) => {
+    const sev = String(e.severity || "info").toLowerCase();
+    const dotCls = sev === "error" || sev === "critical" ? "error" : sev === "warning" ? "warning" : sev === "ok" ? "ok" : "info";
+    return `<div class="ov-ev-row">
+      <span class="ov-ev-dot ${dotCls}"></span>
+      <div class="ov-ev-body">
+        <div class="ov-ev-msg">${esc(e.message)}</div>
+        <div class="ov-ev-time ltr-num">${esc(fmtDate(e.created_at))}</div>
+      </div>
+      ${e.simulated ? '<span class="pill pill-warn" style="font-size:10px;">Sim</span>' : ''}
+    </div>`;
+  }).join("");
+  if (evHtml !== _ovEvSig) {
+    document.getElementById("overview-events").innerHTML = evHtml;
+    _ovEvSig = evHtml;
+  }
 
-  // Upgrade overview latency sparkline to rich gradient Area Chart
-  const avgLat = servers.length
-    ? servers.reduce((acc, x) => acc + Number((x.metrics && x.metrics.latency_ms) || 0), 0) / servers.length
+  // Upgrade overview latency sparkline to rich gradient Area Chart (only real online servers)
+  const onlineServers = (servers || []).filter((x) => x.status === "healthy" || x.status === "failover_active" || x.status === "standby");
+  const avgLat = onlineServers.length
+    ? onlineServers.reduce((acc, x) => acc + Number((x.metrics && x.metrics.latency_ms) || 0), 0) / onlineServers.length
     : 0;
   latencyHistory.push(avgLat);
   if (latencyHistory.length > 24) latencyHistory.shift();
@@ -530,15 +616,44 @@ function fmtDate(d) {
 let lastServersCache = [];
 function renderServers(servers) {
   lastServersCache = servers || [];
+  // Keep global tunnel Source/Target server dropdowns synced with registered servers
+  const srcSel = document.getElementById("gt-src-server");
+  const dstSel = document.getElementById("gt-dst-server");
+  if (srcSel && dstSel) {
+    const prevSrc = srcSel.value;
+    const prevDst = dstSel.value;
+    const isIran = (s) => (s.location || "").toLowerCase() === "iran" || (s.region || "").toLowerCase().includes("iran");
+    const opts = lastServersCache.map((s) => {
+      const loc = isIran(s) ? (currentLang === "en" ? "IR" : "ایران") : (currentLang === "en" ? "EU/EXT" : "خارج");
+      return `<option value="${esc(s.id)}">${esc(s.name)} — ${esc(s.ip)} [${loc}] (${esc(s.status)})</option>`;
+    }).join("");
+    const emptyOpt = `<option value="">${currentLang === "en" ? "Auto-select online server" : "انتخاب خودکار سرور آنلاین"}</option>`;
+    srcSel.innerHTML = emptyOpt + opts;
+    dstSel.innerHTML = emptyOpt + opts;
+    if (prevSrc && lastServersCache.some((s) => s.id === prevSrc)) srcSel.value = prevSrc;
+    if (prevDst && lastServersCache.some((s) => s.id === prevDst)) dstSel.value = prevDst;
+  }
   const dict = i18n[currentLang] || i18n.fa;
-  document.getElementById("servers-tbody").innerHTML = lastServersCache.map((s) => `
+  document.getElementById("servers-tbody").innerHTML = lastServersCache.map((s) => {
+    const cpu = Math.min(100, Math.max(0, Number((s.metrics && s.metrics.cpu_percent) || 0)));
+    const ram = Math.min(100, Math.max(0, Number((s.metrics && s.metrics.ram_percent) || 0)));
+    const err = serverIssueReason(s);
+    const locTxt = ((s.location || "").toLowerCase() === "iran" || (s.region || "").toLowerCase().includes("iran"))
+      ? (currentLang === "en" ? "IR" : "ایران")
+      : (currentLang === "en" ? "Foreign" : "خارج");
+    return `
     <tr>
-      <td><strong>${esc(s.name)}</strong> ${s.has_secret ? '<span class="pill pill-info">Encrypted</span>' : ''} ${s.simulated ? '<span class="pill pill-warn">Sim</span>' : ''}</td>
-      <td><span class="ltr-num">${esc(s.ip)}:${esc(s.ssh_port)}</span></td>
-      <td>${esc(s.role)} <span class="muted">${esc(s.region || s.location || "")}</span></td>
-      <td>${statusPill(s.status)}</td>
+      <td><strong>${esc(s.name)}</strong> ${s.has_secret ? '<span class="pill pill-info" style="font-size:10px;">رمزنگاری</span>' : ''} ${s.simulated ? '<span class="pill pill-warn">Sim</span>' : ''}</td>
+      <td><span class="ltr-num">${esc(s.ssh_user || "root")}@${esc(s.ip)}:${esc(s.ssh_port || 22)}</span></td>
+      <td><span class="pill pill-info" style="font-size:10.5px;">${esc(roleLabel(s.role))}</span> <span class="muted" style="font-size:11px;">${esc(locTxt)}</span></td>
+      <td>${statusPill(s.status)}${err ? `<div class="ov-err-line" style="font-size:10.5px;margin-top:3px;">${esc(err)}</div>` : ''}</td>
       <td><label class="checkbox-row" style="justify-content:center;"><input type="checkbox" data-toggle-heal="${esc(s.id)}" ${s.auto_heal_disabled ? "" : "checked"} /></label></td>
-      <td><span class="ltr-num">${Number(s.metrics.cpu_percent).toFixed(1)}% / ${Number(s.metrics.ram_percent).toFixed(1)}%</span></td>
+      <td style="min-width:130px;">
+        <div class="mini-bars" style="margin-top:0;">
+          <div class="mini-bar"><span>CPU ${cpu.toFixed(0)}%</span><div class="mini-bar-track"><div class="mini-bar-fill" style="width:${cpu.toFixed(0)}%;background:#38bdf8;"></div></div></div>
+          <div class="mini-bar"><span>RAM ${ram.toFixed(0)}%</span><div class="mini-bar-track"><div class="mini-bar-fill" style="width:${ram.toFixed(0)}%;background:#6366f1;"></div></div></div>
+        </div>
+      </td>
       <td><span class="ltr-num">${Number(s.metrics.latency_ms).toFixed(1)}ms / ${Number(s.metrics.packet_loss_percent).toFixed(1)}%</span></td>
       <td><div class="act-group">
         <button class="btn btn-sm" data-action="edit-srv" data-id="${esc(s.id)}">${currentLang === "en" ? "Edit" : "ویرایش"}</button>
@@ -546,7 +661,128 @@ function renderServers(servers) {
         <button class="btn btn-sm btn-ok" data-action="recover" data-id="${esc(s.id)}">${esc(dict.btnRecover)}</button>
         <button class="btn btn-sm btn-danger" data-action="delete-srv" data-id="${esc(s.id)}">${currentLang === "en" ? "Delete" : "حذف"}</button>
       </div></td>
-    </tr>`).join("");
+    </tr>`;
+  }).join("");
+}
+
+let lastEventsCache = [];
+let lastBackupsCache = [];
+let bkpDayFilter = "all";
+let evDayFilter = "all";
+
+function fmtDurationSince(iso) {
+  if (!iso) return "";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime()) || dt.getFullYear() < 2000) return "";
+  const sec = Math.max(0, Math.round((Date.now() - dt.getTime()) / 1000));
+  const en = currentLang === "en";
+  if (sec < 60) return en ? `${sec}s` : `${sec} ثانیه`;
+  const mins = Math.floor(sec / 60);
+  if (mins < 60) return en ? `${mins}m` : `${mins} دقیقه`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return en ? `${hrs}h ${mins % 60}m` : `${hrs} ساعت و ${mins % 60} دقیقه`;
+  const days = Math.floor(hrs / 24);
+  return en ? `${days}d ${hrs % 24}h` : `${days} روز و ${hrs % 24} ساعت`;
+}
+
+function isValidTime(iso) {
+  if (!iso) return false;
+  const dt = new Date(iso);
+  return !Number.isNaN(dt.getTime()) && dt.getFullYear() >= 2000;
+}
+
+function tzDayKey(dateObj) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: currentTZ,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(dateObj);
+  } catch {
+    return dateObj.toISOString().slice(0, 10);
+  }
+}
+
+function filterByDayBucket(items, getDate, dayFilter) {
+  if (dayFilter === "all") return items || [];
+  const offsetDays = Number(dayFilter);
+  const target = new Date(Date.now() - offsetDays * 86400000);
+  const targetKey = tzDayKey(target);
+  return (items || []).filter((it) => {
+    const raw = getDate(it);
+    if (!raw) return false;
+    const dt = new Date(raw);
+    if (Number.isNaN(dt.getTime())) return false;
+    return tzDayKey(dt) === targetKey;
+  });
+}
+
+function renderMonStatusTimeline(servers, tunnels) {
+  const en = currentLang === "en";
+  const srvBox = document.getElementById("mon-tl-servers");
+  const tunBox = document.getElementById("mon-tl-tunnels");
+  const srvCnt = document.getElementById("mon-tl-srv-count");
+  const tunCnt = document.getElementById("mon-tl-tun-count");
+  const evs = lastEventsCache || [];
+  const srvNameById = Object.fromEntries((servers || []).map((s) => [s.id, s.name || s.ip]));
+
+  if (srvCnt) srvCnt.textContent = String((servers || []).length);
+  if (srvBox) {
+    srvBox.innerHTML = (servers || []).map((s) => {
+      const online = s.status === "healthy" || s.status === "failover_active" || s.status === "standby";
+      const cls = online ? "is-ok" : "is-down";
+      const dot = online ? "ok" : "down";
+      const stateTxt = online ? (en ? "Connected" : "متصل") : (en ? "Offline" : "قطع / آفلاین");
+      const lastHb = isValidTime(s.last_heartbeat) ? `${fmtDate(s.last_heartbeat)} (${fmtDurationSince(s.last_heartbeat)} ${en ? "ago" : "پیش"})` : (en ? "Never" : "ثبت نشده");
+      const lastEv = evs.find((e) => e.server_id === s.id && /fail|stale|recover|down|online|offline/i.test(String(e.type || "")));
+      const sinceTxt = isValidTime(s.last_state_change) ? `${fmtDate(s.last_state_change)}` : "—";
+      const prevLine = lastEv
+        ? `${en ? "Last transition" : "آخرین رویداد"}: ${esc(lastEv.message)} (${esc(fmtDate(lastEv.created_at))})`
+        : `${en ? "State since" : "زمان تغییر وضعیت"}: ${esc(sinceTxt)}`;
+      return `<div class="mon-tl-row ${cls}">
+        <div style="min-width:0;flex:1;">
+          <div><span class="mon-tl-dot ${dot}"></span><strong>${esc(s.name)}</strong> <span class="muted ltr-num" style="font-size:11px;">${esc(s.ip)}</span></div>
+          <div class="mon-tl-meta">
+            <div>${en ? "Last heartbeat" : "آخرین ارتباط"}: <span class="ltr-num">${esc(lastHb)}</span></div>
+            <div>${prevLine}</div>
+          </div>
+        </div>
+        <span class="pill ${online ? "pill-ok" : "pill-err"}">${stateTxt}</span>
+      </div>`;
+    }).join("") || `<div class="muted">${en ? "No servers registered." : "سروری ثبت نشده است."}</div>`;
+  }
+
+  const managed = (tunnels || []).filter((t) => !t.discovered);
+  if (tunCnt) tunCnt.textContent = String(managed.length);
+  if (tunBox) {
+    tunBox.innerHTML = managed.map((t) => {
+      const ok = !t.disabled && t.status === "healthy" && Number(t.packet_loss_percent || 0) < 50;
+      const deg = !t.disabled && !ok && t.status === "degraded";
+      const cls = ok ? "is-ok" : (t.disabled ? "" : "is-down");
+      const dot = ok ? "ok" : deg ? "warn" : "down";
+      const stateTxt = t.disabled ? (en ? "Paused" : "متوقف") : ok ? (en ? "Connected" : "متصل") : deg ? (en ? "Degraded" : "تضعیف‌شده") : (en ? "Down" : "قطع");
+      const srcN = srvNameById[t.source_server_id] || "";
+      const dstN = srvNameById[t.target_server_id] || "";
+      const pair = dstN ? `${srcN} → ${dstN}` : srcN;
+      const verTxt = isValidTime(t.last_verified) ? `${fmtDate(t.last_verified)}` : "—";
+      const lastEv = evs.find((e) => e.tunnel_id === t.id && /recover|heal|fail|down|switch|updated|created|deploy/i.test(String(e.type || "")));
+      const detailLine = (!ok && t.failure_reason)
+        ? `<div class="ov-err-line" style="font-size:11px;">${en ? "Reason" : "علت"}: ${esc(t.failure_reason)}</div>`
+        : (lastEv ? `<div>${en ? "Last event" : "آخرین رویداد"}: ${esc(lastEv.message)} (${esc(fmtDate(lastEv.created_at))})</div>` : "");
+      return `<div class="mon-tl-row ${cls}">
+        <div style="min-width:0;flex:1;">
+          <div><span class="mon-tl-dot ${dot}"></span><strong>${esc(t.name)}</strong> <span class="pill pill-info" style="font-size:10px;padding:1px 6px;">${esc(t.type)}</span></div>
+          <div class="mon-tl-meta">
+            <div>${esc(pair)} • <span class="ltr-num">RTT ${Number(t.latency_ms || 0).toFixed(0)}ms • Loss ${Number(t.packet_loss_percent || 0).toFixed(0)}%</span></div>
+            <div>${en ? "Last check" : "آخرین بررسی"}: <span class="ltr-num">${esc(verTxt)}</span></div>
+            ${detailLine}
+          </div>
+        </div>
+        <span class="pill ${ok ? "pill-ok" : deg ? "pill-warn" : "pill-err"}">${stateTxt}</span>
+      </div>`;
+    }).join("") || `<div class="muted">${en ? "No Rahban-managed tunnels yet." : "تانل مدیریت‌شده‌ای وجود ندارد."}</div>`;
+  }
 }
 
 const monThrHistory = [];
@@ -594,17 +830,38 @@ function renderAreaChart(svgId, series, color, unit, maxFloor) {
 
 function renderMonitoring(tunnels) {
   lastTunnelsCache = tunnels || [];
-  const sorted = [...lastTunnelsCache].sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
+  const onlineSrvIds = new Set(
+    (lastServersCache || [])
+      .filter((s) => s.status === "healthy" || s.status === "standby" || s.status === "failover_active")
+      .map((s) => s.id)
+  );
+  // Monitoring view shows ONLY Rahban-managed tunnels on currently active servers (never pre-existing discovered tunnels).
+  const activeOnly = lastTunnelsCache.filter((t) => {
+    if (t.discovered || t.disabled) return false;
+    if (t.status !== "healthy" && t.status !== "degraded") return false;
+    if (t.source_server_id && !onlineSrvIds.has(t.source_server_id)) return false;
+    return true;
+  });
+  const sorted = [...activeOnly].sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
   const selectedId = document.getElementById("global-tunnel-select")?.value || "";
 
   // 1. Creative Radial Gauge Cards
   const gaugesEl = document.getElementById("mon-gauges");
   if (gaugesEl) {
     const r = 38, circ = 2 * Math.PI * r;
-    gaugesEl.innerHTML = sorted.map((t, idx) => {
+    gaugesEl.innerHTML = sorted.length === 0
+      ? `<div class="muted" style="grid-column:1 / -1;text-align:center;padding:24px 12px;border:1px dashed var(--border);border-radius:12px;">${currentLang === "en" ? "No active Rahban-managed tunnels on online servers." : "هیچ تانل فعال مدیریت‌شده توسط راهبان روی سرورهای آنلاین وجود ندارد."}</div>`
+      : sorted.map((t, idx) => {
       const sc = Math.max(0, Math.min(100, Number(t.score || 0)));
+      const loss = Number(t.packet_loss_percent || 0);
+      const rtt = Number(t.latency_ms || 0);
+      const thr = Number(t.throughput_mbps || 0);
+      const unmeasured = rtt <= 0 && thr <= 0 && loss <= 0 && t.status !== "down";
       const offset = circ * (1 - sc / 100);
-      const color = t.status === "healthy" ? "#22c55e" : t.status === "degraded" ? "#f59e0b" : "#ef4444";
+      const color = unmeasured ? "#94a3b8"
+        : (t.status === "healthy" && loss < 20 && sc > 25) ? "#22c55e"
+        : (t.status === "degraded" || (loss >= 20 && loss < 50)) ? "#f59e0b"
+        : "#ef4444";
       const isSel = selectedId === t.id;
       return `
         <div class="gauge-card ${isSel ? "selected" : ""}" data-action="pick-gauge" data-id="${esc(t.id)}">
@@ -614,17 +871,17 @@ function renderMonitoring(tunnels) {
             <circle cx="48" cy="48" r="${r}" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="8" />
             <circle cx="48" cy="48" r="${r}" fill="none" stroke="${color}" stroke-width="8" stroke-linecap="round"
               stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}" transform="rotate(-90 48 48)" />
-            <text x="48" y="50" fill="var(--text)" font-size="18" font-weight="800" text-anchor="middle">${sc.toFixed(1)}</text>
-            <text x="48" y="64" fill="var(--muted)" font-size="9" text-anchor="middle">SCORE</text>
+            <text x="48" y="50" fill="var(--text)" font-size="18" font-weight="800" text-anchor="middle">${unmeasured ? "—" : sc.toFixed(1)}</text>
+            <text x="48" y="64" fill="var(--muted)" font-size="9" text-anchor="middle">${unmeasured ? "NO DATA" : "SCORE"}</text>
           </svg>
           <div style="text-align:center;">
             <strong style="font-size:13.5px;">${esc(t.name)}</strong>
             <div style="margin-top:4px;"><span class="pill pill-info">${esc(t.type)}</span></div>
           </div>
           <div class="gauge-meta">
-            <div><span class="muted">RTT</span><strong>${Number(t.latency_ms).toFixed(0)}ms</strong></div>
-            <div><span class="muted">Traffic</span><strong>${Number(t.throughput_mbps || 0).toFixed(0)}Mb</strong></div>
-            <div><span class="muted">Loss</span><strong>${Number(t.packet_loss_percent).toFixed(1)}%</strong></div>
+            <div><span class="muted">RTT</span><strong>${unmeasured ? "—" : rtt.toFixed(0) + "ms"}</strong></div>
+            <div><span class="muted">Traffic</span><strong>${unmeasured ? "—" : thr.toFixed(1) + "Mb"}</strong></div>
+            <div><span class="muted">Loss</span><strong>${unmeasured ? "—" : loss.toFixed(1) + "%"}</strong></div>
           </div>
         </div>`;
     }).join("");
@@ -632,13 +889,17 @@ function renderMonitoring(tunnels) {
 
   // 2. Live Rolling Area Charts
   const totalThr = sorted.reduce((s, t) => s + Number(t.throughput_mbps || 0), 0);
-  const avgLat = sorted.length ? sorted.reduce((s, t) => s + Number(t.latency_ms || 0), 0) / sorted.length : 0;
+  const measured = sorted.filter((t) => Number(t.latency_ms || 0) > 0);
+  const avgLat = measured.length ? measured.reduce((s, t) => s + Number(t.latency_ms || 0), 0) / measured.length : 0;
   monThrHistory.push(totalThr);
   monLatHistory.push(avgLat);
   if (monThrHistory.length > 24) monThrHistory.shift();
   if (monLatHistory.length > 24) monLatHistory.shift();
   renderAreaChart("mon-thr-svg", monThrHistory, "#38bdf8", "Mbps", 60);
   renderAreaChart("mon-lat-svg", monLatHistory, "#f59e0b", "ms", 100);
+
+  // 3. Per-Server & Per-Tunnel Status / Outage / Recovery Timeline
+  renderMonStatusTimeline(lastServersCache || [], lastTunnelsCache || []);
 
   const sel = document.getElementById("global-tunnel-select");
   if (sel) {
@@ -647,45 +908,55 @@ function renderMonitoring(tunnels) {
       sorted.map((t) => `<option value="${esc(t.id)}">${esc(t.name)} (${esc(t.type)} • ${Number(t.score || 0).toFixed(1)})</option>`).join("");
     if (prev) sel.value = prev;
   }
-  const best = sorted.find((t) => t.status === "healthy");
+  const best = sorted.find((t) => t.status === "healthy" && Number(t.packet_loss_percent || 0) < 50 && Number(t.score || 0) > 25);
   const sumEl = document.getElementById("mon-summary");
   if (sumEl) {
     sumEl.textContent = best
       ? (currentLang === "en"
-          ? `Best tunnel: ${best.name} (${best.type}) — Score ${Number(best.score).toFixed(1)}/100 • Click any gauge card to edit & test`
-          : `بهترین تانل فعلی: ${best.name} (${best.type}) — امتیاز ${Number(best.score).toFixed(1)}/100 • برای ویرایش و پیش‌تست روی هر کارت کلیک کنید`)
-      : (currentLang === "en" ? "No healthy tunnels detected." : "تانل سالمی یافت نشد.");
+          ? `Best active managed tunnel: ${best.name} (${best.type}) — Score ${Number(best.score).toFixed(1)}/100 • RTT ${Number(best.latency_ms).toFixed(0)}ms • Loss ${Number(best.packet_loss_percent).toFixed(1)}%`
+          : `بهترین تانل فعال راهبان: ${best.name} (${best.type}) — امتیاز ${Number(best.score).toFixed(1)}/100 • RTT ${Number(best.latency_ms).toFixed(0)}ms • Loss ${Number(best.packet_loss_percent).toFixed(1)}%`)
+      : (currentLang === "en" ? "No healthy Rahban-managed tunnels with live metrics detected." : "هیچ تانل سالم مدیریت‌شده با آمار زنده یافت نشد.");
   }
 }
 
 const TUNNEL_CATALOG = [
-  { id: "auto", label: "خودکار (بهترین تانل)", transports: [{ v: "auto", label: "انتخاب خودکار بهترین مسیر" }] },
+  { id: "auto", label: "خودکار", transports: [{ v: "auto", label: "انتخاب خودکار بهترین مسیر" }] },
   {
     id: "backhaul", label: "Backhaul",
     transports: [
-      { v: "backhaul_rev", label: "Reverse (TCP)" },
-      { v: "backhaul_tcpmux", label: "TCPMux (SMUX)" },
-      { v: "backhaul_xtcpmux", label: "XTCPMux (SMUX)" },
-      { v: "backhaul_ws", label: "WebSocket (WS)" },
-      { v: "backhaul_wss", label: "WebSocket TLS (WSS)" },
+      { v: "backhaul_tcpmux", label: "TCPMux" },
+      { v: "backhaul_rev", label: "TCP Reverse" },
+      { v: "backhaul_xtcpmux", label: "XTCPMux" },
+      { v: "backhaul_ws", label: "WebSocket" },
+      { v: "backhaul_wss", label: "WebSocket TLS" },
       { v: "backhaul_wsmux", label: "WSMux" },
       { v: "backhaul_wssmux", label: "WSSMux" },
-      { v: "backhaul_xwsmux", label: "XWSMux (/data)" },
-      { v: "backhaul_anytls", label: "AnyTLS (uTLS)" },
-      { v: "backhaul_tun", label: "TUN over TCP" },
-      { v: "backhaul", label: "Backhaul (Standard)" },
+      { v: "backhaul_xwsmux", label: "XWSMux" },
+      { v: "backhaul_anytls", label: "AnyTLS" },
+      { v: "backhaul_tun", label: "TUN" },
+      { v: "backhaul_ipx_icmp", label: "IPX ICMP" },
+      { v: "backhaul_ipx_gre", label: "IPX GRE" },
+      { v: "backhaul_ipx_ipip", label: "IPX IPIP" },
+      { v: "backhaul_ipx_udp", label: "IPX UDP" },
+      { v: "backhaul_ipx_tcp", label: "IPX TCP" },
+      { v: "backhaul_ipx_bip", label: "IPX BIP" },
     ],
   },
-  { id: "xray_rev", label: "Xray Reverse", transports: [{ v: "xray_rev", label: "Xray-Rev" }] },
-  { id: "rathole", label: "Rathole", transports: [{ v: "rathole_rev", label: "Rathole-Rev" }, { v: "rathole", label: "Rathole Standard" }] },
-  { id: "gost", label: "Gost", transports: [{ v: "gost_rev", label: "Gost-Rev" }, { v: "gost", label: "Gost Standard" }] },
-  { id: "wireguard", label: "WireGuard", transports: [{ v: "wireguard_gaming", label: "Gaming (Low-Latency)" }, { v: "wireguard", label: "Standard" }] },
-  { id: "ipx", label: "IPX", transports: [{ v: "ipx", label: "IPX Default" }, { v: "ipx_icmp", label: "IPX ICMP" }, { v: "ipx_bip", label: "IPX BIP" }] },
-  { id: "local_ip", label: "Local-IP Mesh", transports: [{ v: "local_ip", label: "Local-IP Mesh" }] },
-  { id: "stealth_tls", label: "Stealth TLS", transports: [{ v: "stealth_tls", label: "Stealth TLS" }, { v: "shadowtls", label: "ShadowTLS" }] },
-  { id: "kernel", label: "GRE / IPIP / VXLAN", transports: [{ v: "gre", label: "GRE" }, { v: "ipip", label: "IPIP" }, { v: "vxlan", label: "VXLAN" }] },
-  { id: "quic", label: "Hysteria / TUIC", transports: [{ v: "hysteria", label: "Hysteria" }, { v: "tuic", label: "TUIC" }] },
-  { id: "other", label: "سایر پروتکل‌ها", transports: [{ v: "openvpn", label: "OpenVPN" }, { v: "ssh", label: "SSH Tunnel" }, { v: "paqet", label: "Paqet" }, { v: "waterwall", label: "Waterwall" }, { v: "chisel", label: "Chisel" }, { v: "frp", label: "FRP" }] },
+  {
+    id: "kernel", label: "GRE / IPIP / VXLAN",
+    transports: [
+      { v: "gre", label: "GRE" },
+      { v: "ipip", label: "IPIP" },
+      { v: "vxlan", label: "VXLAN" },
+    ],
+  },
+  {
+    id: "vpn", label: "WireGuard / OpenVPN",
+    transports: [
+      { v: "wireguard", label: "WireGuard" },
+      { v: "openvpn", label: "OpenVPN" },
+    ],
+  },
 ];
 
 function findFamilyForTransport(transport) {
@@ -717,6 +988,8 @@ function populateTransportSelectFor(typeSelId, familyId, preferredTransport) {
 function populateFamilySelect() {
   populateFamilySelectFor("gt-family", "gt-type", "backhaul");
   populateFamilySelectFor("ct-family", "ct-type", "backhaul");
+  populateFamilySelectFor("bt-family", "bt-type", "backhaul");
+  populateFamilySelectFor("te-family", "te-type", "backhaul");
 }
 
 function populateTransportSelect(familyId, preferredTransport) {
@@ -729,6 +1002,12 @@ document.getElementById("gt-family")?.addEventListener("change", (ev) => {
 });
 document.getElementById("ct-family")?.addEventListener("change", (ev) => {
   populateTransportSelectFor("ct-type", ev.target.value);
+});
+document.getElementById("bt-family")?.addEventListener("change", (ev) => {
+  populateTransportSelectFor("bt-type", ev.target.value);
+});
+document.getElementById("te-family")?.addEventListener("change", (ev) => {
+  populateTransportSelectFor("te-type", ev.target.value);
 });
 populateFamilySelect();
 
@@ -812,6 +1091,8 @@ function buildGlobalTunnelPayload(dryRun) {
   return {
     tunnel_id: String(f.get("tunnel_id") || ""),
     tunnel_type: String(f.get("tunnel_type") || ""),
+    source_server_id: String(f.get("source_server_id") || ""),
+    target_server_id: String(f.get("target_server_id") || ""),
     local_endpoint: String(f.get("local_endpoint") || "").trim(),
     remote_endpoint: String(f.get("remote_endpoint") || "").trim(),
     interface_name: String(f.get("interface_name") || "").trim(),
@@ -870,6 +1151,64 @@ async function testGlobalTunnel() {
   }
 }
 
+async function runProbeMatrix() {
+  const box = document.getElementById("probe-matrix-results");
+  if (!box) return;
+  const srcId = document.getElementById("gt-src-server")?.value || "";
+  const dstId = document.getElementById("gt-dst-server")?.value || "";
+  const ports = document.getElementById("gt-ports")?.value.trim() || "";
+  box.classList.remove("hidden");
+  box.innerHTML = `<div class="muted">${currentLang === "en" ? "Running real ICMP & TCP probes across all tunnel transports..." : "در حال اجرای تست واقعی ICMP و TCP روی همه تانل‌ها و ترنسپورت‌ها..."}</div>`;
+  try {
+    const res = await api("/api/v1/tunnels/probe-matrix", {
+      method: "POST",
+      body: JSON.stringify({ source_server_id: srcId, target_server_id: dstId, ports }),
+    });
+    const rows = (res.results || []).map((r, idx) => {
+      const cls = r.status === "pass" ? "pill-ok" : r.status === "warn" ? "pill-warn" : "pill-danger";
+      const badge = r.recommended ? ` <span class="pill pill-ok">#1 BEST</span>` : "";
+      const fwdBadge = r.auto_forward ? `<span class="pill pill-info">${currentLang === "en" ? "Auto FWD" : "فوروارد خودکار"}</span>` : `<span class="muted">${currentLang === "en" ? "Manual" : "دستی"}</span>`;
+      return `<tr>
+        <td><strong>#${idx + 1}</strong></td>
+        <td><strong>${esc(r.label)}</strong>${badge}<div class="muted" style="font-size:11px;">${esc(r.tunnel_type)} • ${esc(r.layer)}</div></td>
+        <td><span class="pill ${cls}">${esc(r.status.toUpperCase())}</span></td>
+        <td class="ltr-num"><strong>${Number(r.score).toFixed(1)}</strong></td>
+        <td class="ltr-num">${r.rtt_ms > 0 ? Number(r.rtt_ms).toFixed(1) + "ms" : "—"} / ${Number(r.loss_pct).toFixed(0)}%</td>
+        <td>${fwdBadge}</td>
+        <td style="font-size:12px;">${esc(r.note)}</td>
+        <td><button type="button" class="btn btn-sm btn-primary" data-pick-matrix="${esc(r.tunnel_type)}">${currentLang === "en" ? "Select" : "انتخاب"}</button></td>
+      </tr>`;
+    }).join("");
+    const hdr = currentLang === "en"
+      ? `Real probe: <strong>${esc(res.source_server)}</strong> → <strong>${esc(res.target_server)}</strong> (${esc(res.target_ip)}) • ICMP: <strong>${res.icmp_ok ? "OK" : "FAIL"}</strong> • TCP: <strong>${res.tcp_ok ? "OK" : "FAIL"}</strong>`
+      : `تست واقعی: <strong>${esc(res.source_server)}</strong> → <strong>${esc(res.target_server)}</strong> (${esc(res.target_ip)}) • ICMP: <strong>${res.icmp_ok ? "OK" : "FAIL"}</strong> • TCP: <strong>${res.tcp_ok ? "OK" : "FAIL"}</strong>`;
+    box.innerHTML = `<div style="margin-bottom:8px;">${hdr}</div>
+      <div class="table-wrap"><table><thead><tr><th>#</th><th>${currentLang === "en" ? "Tunnel / Transport" : "تانل / ترنسپورت"}</th><th>Status</th><th>Score</th><th>RTT / Loss</th><th>Port FWD</th><th>Note</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    box.querySelectorAll("[data-pick-matrix]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const chosen = btn.getAttribute("data-pick-matrix");
+        if (chosen) {
+          const famId = findFamilyForTransport(chosen);
+          const famSel = document.getElementById("gt-family");
+          if (famSel) famSel.value = famId;
+          populateTransportSelect(famId, chosen);
+          const typeSel = document.getElementById("gt-type");
+          if (typeSel && typeSel.value !== chosen) {
+            const opt = document.createElement("option");
+            opt.value = chosen;
+            opt.textContent = chosen;
+            typeSel.appendChild(opt);
+            typeSel.value = chosen;
+          }
+        }
+        document.getElementById("btn-apply-global-tunnel")?.classList.add("hidden");
+      });
+    });
+  } catch (e) {
+    box.textContent = e.message;
+  }
+}
+
 async function runTunnelBenchmark() {
   const sumEl = document.getElementById("mon-summary");
   try {
@@ -904,37 +1243,133 @@ async function applyGlobalTunnel(ev) {
 }
 
 function renderTunnels(tunnels) {
-  const sorted = [...tunnels].sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
+  // Stable deterministic ordering so cards NEVER jump position when RTT/score fluctuates by 1ms
+  const sorted = [...tunnels].sort((a, b) => {
+    if (!!a.is_primary !== !!b.is_primary) return a.is_primary ? -1 : 1;
+    if (!!a.disabled !== !!b.disabled) return a.disabled ? 1 : -1;
+    const na = String(a.name || "").toLowerCase();
+    const nb = String(b.name || "").toLowerCase();
+    if (na !== nb) return na < nb ? -1 : 1;
+    return String(a.id || "").localeCompare(String(b.id || ""));
+  });
   const countPill = document.getElementById("tunnel-count-pill");
   if (countPill) countPill.textContent = `${sorted.length} ${currentLang === "en" ? "tunnels" : "تانل"}`;
-  const best = sorted.find((t) => t.status === "healthy");
+  const byScore = [...tunnels].sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
+  const best = byScore.find((t) => !t.discovered && !t.disabled && t.status === "healthy" && Number(t.packet_loss_percent || 0) < 50 && Number(t.score || 0) > 25);
   const bestText = document.getElementById("best-tunnel-text");
   const bestScore = document.getElementById("best-tunnel-score");
   if (best && bestText && bestScore) {
     bestScore.textContent = `${Number(best.score).toFixed(1)} / 100`;
-    bestText.innerHTML = `<strong>${esc(best.name)}</strong> <span class="pill pill-info">${esc(best.type)}</span> • <span class="ltr-num">RTT ${Number(best.latency_ms).toFixed(1)} ms</span> • <span class="ltr-num">Jitter ${Number(best.jitter_ms).toFixed(1)} ms</span> • <span class="ltr-num">${Number(best.throughput_mbps || 0).toFixed(1)} Mbps</span>`;
+    bestScore.className = "pill pill-ok ltr-num";
+    bestText.innerHTML = `<strong>${esc(best.name)}</strong> <span class="pill pill-info">${esc(best.type)}</span> • <span class="ltr-num">RTT ${Number(best.latency_ms).toFixed(1)} ms</span> • <span class="ltr-num">Loss ${Number(best.packet_loss_percent || 0).toFixed(1)}%</span> • <span class="ltr-num">${Number(best.throughput_mbps || 0).toFixed(1)} Mbps</span>`;
+  } else if (bestText && bestScore) {
+    bestScore.textContent = "—";
+    bestScore.className = "pill pill-warn ltr-num";
+    bestText.textContent = currentLang === "en" ? "No verified healthy Rahban-managed tunnel available." : "هیچ تانل سالم و راستی‌آزمایی‌شده‌ای یافت نشد.";
   }
 
   const dict = i18n[currentLang] || i18n.fa;
-  document.getElementById("tunnels-tbody").innerHTML = sorted.map((t) => {
+  const icoDiscovered = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;opacity:.85;"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>`;
+  const icoManaged = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;opacity:.9;"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>`;
+  const gridEl = document.getElementById("tunnels-grid");
+  if (!gridEl) return;
+  if (sorted.length === 0) {
+    gridEl.innerHTML = `<div class="tun-empty-card">${currentLang === "en" ? "No active tunnels yet. Click \"+ Add / Test Tunnel\" to create one." : "هنوز تانلی ثبت نشده است. روی «+ افزودن / تست تانل» کلیک کنید."}</div>`;
+    return;
+  }
+  const srvNameById = {};
+  (lastServersCache || []).forEach((s) => { srvNameById[s.id] = s.name || s.ip; });
+  const buildCardInner = (t) => {
     const sc = Math.max(0, Math.min(100, Number(t.score || 0)));
-    return `
-    <tr>
-      <td><strong>${esc(t.name)}</strong> ${t.is_primary ? '<span class="pill pill-ok">Primary</span>' : ''} ${t.disabled ? '<span class="pill pill-warn">Paused</span>' : ''}</td>
-      <td><span class="pill pill-info">${esc(t.type)}</span></td>
-      <td>${statusPill(t.status)}</td>
-      <td><strong class="ltr-num">${Number(t.throughput_mbps || 0).toFixed(1)} Mbps</strong></td>
-      <td><span class="ltr-num"><strong>${sc.toFixed(1)}</strong></span><span class="score-bar"><span style="width:${sc.toFixed(0)}%;"></span></span></td>
-      <td><span class="ltr-num">${Number(t.latency_ms).toFixed(1)}ms / ${Number(t.jitter_ms).toFixed(1)}ms / ${Number(t.packet_loss_percent).toFixed(1)}%</span></td>
-      <td><div class="act-group">
-        ${t.status !== "down" && !t.is_primary ? `<button class="btn btn-sm btn-primary" data-action="activate-tun" data-id="${esc(t.id)}">${esc(dict.btnActivate)}</button>` : ''}
+    const isDisc = !!t.discovered;
+    const stClass = t.status === "healthy" ? "healthy" : t.status === "down" ? "down" : t.status === "degraded" ? "degraded" : "unknown";
+    const fillColor = stClass === "healthy" ? "#22c55e" : stClass === "down" ? "#ef4444" : "#38bdf8";
+    const originBadge = isDisc
+      ? `<span class="pill pill-warn" title="${currentLang === "en" ? "Pre-existing read-only tunnel" : "تانل قبلی سرور (فقط‌خواندنی)"}">${icoDiscovered} ${currentLang === "en" ? "Discovered" : "قبلی"}</span>`
+      : `<span class="pill pill-ok" title="${currentLang === "en" ? "Managed by Rahban" : "مدیریت‌شده توسط راهبان"}">${icoManaged} ${currentLang === "en" ? "Managed" : "راهبان"}</span>`;
+    const srcName = srvNameById[t.source_server_id] || (t.source_server_id ? t.source_server_id.slice(0, 10) : "—");
+    const dstName = srvNameById[t.target_server_id] || "";
+    const arrowSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" style="flex-shrink:0;"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`;
+    const pairHtml = dstName ? `<span>${esc(srcName)}</span>${arrowSvg}<span>${esc(dstName)}</span>` : `<span>${esc(srcName)}</span>`;
+    const cidr = (t.routing_deps && t.routing_deps[0]) ? `<code class="ltr-num" style="font-size:11px;opacity:.85;">${esc(t.routing_deps[0])}</code>` : "";
+    const tunPortBadge = t.tunnel_port > 0 ? `<span class="pill pill-info ltr-num" title="Tunnel Port">:${esc(t.tunnel_port)}</span>` : "";
+    const fwdPortsBadge = t.ports ? `<span class="pill pill-ok ltr-num" title="Forward Ports">FWD ${esc(t.ports)}</span>` : "";
+    const roleBadge = t.is_primary
+      ? '<span class="pill pill-ok">Primary</span>'
+      : (t.is_backup
+          ? `<span class="pill pill-warn">${currentLang === "en" ? "Standby" : "پشتیبان"}</span>`
+          : (!isDisc ? `<span class="pill pill-info">${currentLang === "en" ? "Concurrent" : "همزمان"}</span>` : ''));
+    return {
+      stClass,
+      html: `
+      <div class="tun-card-top">
+        <div class="tun-card-title">
+          <span class="tun-pulse-dot ${stClass}"></span>
+          <span class="tun-name-text" title="${esc(t.name)}">${esc(t.name)}</span>
+        </div>
+        ${statusPill(t.status)}
+      </div>
+      <div class="tun-chips">
+        ${originBadge}
+        <span class="pill pill-info">${esc(t.type)}</span>
+        ${roleBadge}
+        ${t.disabled ? '<span class="pill pill-warn">Paused</span>' : ''}
+        ${tunPortBadge}
+        ${fwdPortsBadge}
+      </div>
+      <div class="tun-route-strip">
+        <div class="tun-route-endpoints ltr-num">${pairHtml}</div>
+        ${cidr || `<span class="muted" style="font-size:11px;">${esc(t.interface_name || "—")}</span>`}
+      </div>
+      <div class="tun-metrics-grid">
+        <div class="tun-metric-box"><span>${currentLang === "en" ? "Score" : "امتیاز"}</span><strong class="ltr-num">${sc.toFixed(0)}</strong></div>
+        <div class="tun-metric-box"><span>RTT</span><strong class="ltr-num">${Number(t.latency_ms).toFixed(0)}ms</strong></div>
+        <div class="tun-metric-box"><span>Loss</span><strong class="ltr-num">${Number(t.packet_loss_percent).toFixed(0)}%</strong></div>
+      </div>
+      <div class="tun-score-track"><div class="tun-score-fill" style="width:${sc.toFixed(0)}%;background:${fillColor};"></div></div>
+      <div class="tun-card-actions">
         <button class="btn btn-sm" data-action="edit-tun" data-id="${esc(t.id)}">${currentLang === "en" ? "Edit" : "ویرایش"}</button>
-        <button class="btn btn-sm" data-action="toggle-tun" data-id="${esc(t.id)}" data-disabled="${t.disabled ? "false" : "true"}">${t.disabled ? (currentLang === "en" ? "Restore" : "بازگردانی") : (currentLang === "en" ? "Pause" : "توقف موقت")}</button>
+        <button class="btn btn-sm" data-action="toggle-tun" data-id="${esc(t.id)}" data-disabled="${t.disabled ? "false" : "true"}">${t.disabled ? (currentLang === "en" ? "On" : "روشن") : (currentLang === "en" ? "Pause" : "توقف")}</button>
         <button class="btn btn-sm btn-ok" data-action="heal-tun" data-id="${esc(t.id)}">${esc(dict.btnHeal)}</button>
-        <button class="btn btn-sm btn-danger" data-action="delete-tun" data-id="${esc(t.id)}">${currentLang === "en" ? "Delete" : "حذف"}</button>
-      </div></td>
-    </tr>`;
-  }).join("");
+        <button class="btn btn-sm btn-danger" data-action="delete-tun" data-id="${esc(t.id)}">${currentLang === "en" ? "Del" : "حذف"}</button>
+      </div>`,
+    };
+  };
+
+  // Patch existing DOM cards in-place by data-tun-id to prevent flicker/layout jump on polling
+  const existing = new Map();
+  gridEl.querySelectorAll(".tun-card[data-tun-id]").forEach((el) => {
+    existing.set(el.getAttribute("data-tun-id"), el);
+  });
+  const emptyEl = gridEl.querySelector(".tun-empty-card");
+  if (emptyEl) emptyEl.remove();
+
+  const seenIds = new Set();
+  sorted.forEach((t, idx) => {
+    seenIds.add(t.id);
+    const { stClass, html } = buildCardInner(t);
+    let card = existing.get(t.id);
+    if (!card) {
+      card = document.createElement("div");
+      card.className = `tun-card tun-card-enter st-${stClass}`;
+      card.setAttribute("data-tun-id", t.id);
+      card.innerHTML = html;
+      card.setAttribute("data-render-sig", html);
+    } else {
+      card.className = `tun-card st-${stClass}`;
+      if (card.getAttribute("data-render-sig") !== html) {
+        card.innerHTML = html;
+        card.setAttribute("data-render-sig", html);
+      }
+    }
+    const atIdx = gridEl.children[idx];
+    if (atIdx !== card) {
+      gridEl.insertBefore(card, atIdx || null);
+    }
+  });
+  existing.forEach((el, id) => {
+    if (!seenIds.has(id)) el.remove();
+  });
 }
 
 function renderTopology(topo) {
@@ -978,7 +1413,8 @@ function renderTopology(topo) {
     </defs>
     <rect width="${W}" height="${H}" fill="url(#topo-grid)" rx="12" />`;
 
-  let edgeSvg = "";
+  let edgeLinesSvg = "";
+  let edgeLabelsSvg = "";
   Object.values(pairGroups).forEach((group) => {
     const total = group.length;
     group.forEach((e, idx) => {
@@ -989,31 +1425,49 @@ function renderTopology(topo) {
       const b = rawA.x <= rawB.x ? rawB : rawA;
       const startX = a.x + (Math.abs(b.x - a.x) > CARD_W ? HALF_W : 0);
       const endX = b.x - (Math.abs(b.x - a.x) > CARD_W ? HALF_W : 0);
-      const spread = (idx - (total - 1) / 2) * 86;
-      const startY = a.y + (spread * 0.22);
-      const endY = b.y + (spread * 0.22);
+      const spread = (idx - (total - 1) / 2) * 96;
+      const startY = a.y + (spread * 0.18);
+      const endY = b.y + (spread * 0.18);
       const cx = (startX + endX) / 2;
       const cy = ((startY + endY) / 2) + spread;
       const lx = (startX + 2 * cx + endX) / 4;
       const ly = (startY + 2 * cy + endY) / 4;
 
-      const color = e.status === "healthy" ? "#22c55e" : e.status === "degraded" ? "#f59e0b" : e.status === "down" ? "#ef4444" : "#38bdf8";
-      const dash = e.is_backup ? 'stroke-dasharray="7,5"' : "";
+      const isDown = e.status === "down" || Number(e.packet_loss_percent || 0) >= 99;
+      const isDegraded = e.status === "degraded" || (!isDown && Number(e.packet_loss_percent || 0) >= 20);
+      const isBackup = !!e.is_backup && !e.is_primary;
+      const isConcurrent = !e.is_primary && !e.is_backup;
+      const color = isDown ? "#ef4444"
+        : isDegraded ? "#f97316"
+        : isBackup ? "#f59e0b"
+        : isConcurrent ? "#6366f1"
+        : "#22c55e";
+      const dash = isBackup ? 'stroke-dasharray="7,5"' : (isDown ? 'stroke-dasharray="4,4"' : "");
       const pathId = `edge_${idx}_${Math.abs(Math.round(lx + ly))}`;
       const d = `M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${endX.toFixed(1)} ${endY.toFixed(1)}`;
-      const animDot = e.status === "healthy"
-        ? `<circle r="4" fill="${color}" filter="url(#glow-ok)"><animateMotion dur="${Math.max(1.8, 3.8 - (e.throughput_mbps || 10) / 120).toFixed(1)}s" repeatCount="indefinite" path="${d}" /></circle>`
+      const dRev = `M ${endX.toFixed(1)} ${endY.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${startX.toFixed(1)} ${startY.toFixed(1)}`;
+      const dur = Math.max(1.4, 3.6 - (Number(e.throughput_mbps || 0)) / 90).toFixed(1);
+      // Show dual animated upload (TX) & download (RX) packets only on live healthy/degraded paths.
+      const animDots = (!isDown && e.status !== "unknown")
+        ? `<circle r="4" fill="${color}" filter="url(#glow-ok)"><animateMotion dur="${dur}s" repeatCount="indefinite" path="${d}" /></circle>
+           <circle r="3.2" fill="#38bdf8" opacity="0.92"><animateMotion dur="${(Number(dur) + 0.5).toFixed(1)}s" begin="0.4s" repeatCount="indefinite" path="${dRev}" /></circle>`
         : "";
-      const roleTag = e.is_primary ? "P" : e.is_backup ? "B" : "T";
-      const badgeText = `[${roleTag}] ${esc(e.type)}  •  ${Number(e.latency_ms).toFixed(0)}ms${e.throughput_mbps ? "  •  " + Number(e.throughput_mbps).toFixed(0) + " Mbps" : ""}`;
-      const bw = Math.max(118, badgeText.length * 6.0 + 18);
+      const roleTag = isDown ? "قطع" : e.is_primary ? "اصلی" : isBackup ? "پشتیبان" : "همزمان";
+      const enRoleTag = isDown ? "DOWN" : e.is_primary ? "P" : isBackup ? "B" : "C";
+      const tag = currentLang === "en" ? enRoleTag : roleTag;
+      const rttTxt = isDown ? "0ms" : `${Number(e.latency_ms || 0).toFixed(0)}ms`;
+      const lossTxt = `${Number(e.packet_loss_percent || 0).toFixed(0)}%`;
+      const mbpsTxt = Number(e.throughput_mbps || 0) > 0 ? ` • ⇅${Number(e.throughput_mbps).toFixed(1)}Mb` : "";
+      const badgeText = `[${tag}] ${esc(e.type)} • ${rttTxt} • L:${lossTxt}${mbpsTxt}`;
+      const bw = Math.max(132, badgeText.length * 6.0 + 22);
 
-      edgeSvg += `
-        <path id="${pathId}" d="${d}" fill="none" stroke="${color}" stroke-width="${e.is_primary ? 3 : 2.2}" ${dash} opacity="0.92" />
-        ${animDot}
+      edgeLinesSvg += `
+        <path id="${pathId}" d="${d}" fill="none" stroke="${color}" stroke-width="${e.is_primary ? 3.2 : 2.3}" ${dash} opacity="0.92" />
+        ${animDots}`;
+      edgeLabelsSvg += `
         <g direction="ltr">
-          <rect x="${(lx - bw / 2).toFixed(1)}" y="${(ly - 12).toFixed(1)}" width="${bw.toFixed(1)}" height="24" rx="12" fill="var(--surface)" stroke="${color}" stroke-width="1.3" opacity="0.98"/>
-          <text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" fill="var(--text)" font-size="10.5" font-weight="600" text-anchor="middle">${badgeText}</text>
+          <rect x="${(lx - bw / 2).toFixed(1)}" y="${(ly - 12).toFixed(1)}" width="${bw.toFixed(1)}" height="24" rx="12" fill="var(--surface)" stroke="${color}" stroke-width="1.4" opacity="0.98"/>
+          <text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" fill="${isDown ? "#ef4444" : "var(--text)"}" font-size="10.2" font-weight="600" text-anchor="middle">${badgeText}</text>
         </g>`;
     });
   });
@@ -1030,7 +1484,7 @@ function renderTopology(topo) {
         <rect x="${leftX}" y="${topY}" width="${CARD_W}" height="${CARD_H}" rx="14" fill="var(--surface)" stroke="${stroke}" stroke-width="2.4" />
         <circle cx="${leftX + 20}" cy="${topY + 23}" r="5" fill="${stroke}" />
         <text x="${p.x + 4}" y="${topY + 27}" fill="var(--text)" font-size="13" font-weight="700" text-anchor="middle">${esc(n.name)}</text>
-        <text x="${p.x}" y="${topY + 46}" fill="var(--muted)" font-size="10.5" text-anchor="middle">${esc(n.role)} • ${esc(n.ip)}</text>
+        <text x="${p.x}" y="${topY + 46}" fill="var(--muted)" font-size="10.5" text-anchor="middle">${esc(roleLabel(n.role))} • ${esc(n.ip)}</text>
         <text x="${leftX + 16}" y="${topY + 67}" fill="var(--muted)" font-size="9.5" text-anchor="start">CPU ${cpu.toFixed(0)}%</text>
         <rect x="${leftX + 68}" y="${topY + 60}" width="118" height="6" rx="3" fill="rgba(148,163,184,0.22)" />
         <rect x="${leftX + 68}" y="${topY + 60}" width="${(1.18 * cpu).toFixed(1)}" height="6" rx="3" fill="#38bdf8" />
@@ -1040,12 +1494,15 @@ function renderTopology(topo) {
       </g>`;
   }).join("");
 
-  svg.innerHTML = defs + edgeSvg + nodeSvg;
-  const priCount = edges.filter((e) => e.is_primary).length;
-  const bakCount = edges.filter((e) => e.is_backup).length;
+  // Draw edge labels AFTER nodeSvg so labels are NEVER clipped behind server cards.
+  svg.innerHTML = defs + edgeLinesSvg + nodeSvg + edgeLabelsSvg;
+  const priCount = edges.filter((e) => e.is_primary && e.status !== "down").length;
+  const bakCount = edges.filter((e) => e.is_backup && !e.is_primary).length;
+  const downCount = edges.filter((e) => e.status === "down" || Number(e.packet_loss_percent || 0) >= 99).length;
+  const concCount = edges.filter((e) => !e.is_primary && !e.is_backup && e.status !== "down").length;
   document.getElementById("topology-legend").textContent = currentLang === "en"
-    ? `Nodes: ${nodes.length} | Tunnels: ${edges.length} (Primary [P]: ${priCount} • Backup [B]: ${bakCount})`
-    : `تعداد سرورها: ${nodes.length} | کل تانل‌ها: ${edges.length} (اصلی [P]: ${priCount} • جایگزین [B]: ${bakCount})`;
+    ? `Nodes: ${nodes.length} | Tunnels: ${edges.length} (Primary: ${priCount} • Concurrent: ${concCount} • Backup: ${bakCount} • Down: ${downCount})`
+    : `تعداد سرورها: ${nodes.length} | کل تانل‌ها: ${edges.length} (اصلی: ${priCount} • همزمان: ${concCount} • پشتیبان: ${bakCount} • قطع: ${downCount})`;
 }
 
 function renderCloudflare(accs, recs) {
@@ -1125,33 +1582,110 @@ function renderLB(lb, servers) {
     </tr>`).join("");
 }
 
-function renderBackups(backups) {
+function buildBackupRowsHtml(list) {
   const dict = i18n[currentLang] || i18n.fa;
-  document.getElementById("backups-tbody").innerHTML = backups.map((b) => `
+  return (list || []).map((b) => `
     <tr>
       <td>v${esc(b.version)}</td>
       <td>${esc(b.server_id)}</td>
       <td>${esc(b.category)}</td>
       <td>${esc(b.size_bytes)} B</td>
       <td>${statusPill(b.status)}</td>
-      <td>${esc(fmtDate(b.created_at))}</td>
+      <td class="ltr-num">${esc(fmtDate(b.created_at))}</td>
       <td>
         <button class="btn btn-sm" data-action="verify-bkp" data-id="${esc(b.id)}">${esc(dict.btnVerify)}</button>
         <button class="btn btn-sm btn-primary" data-action="restore-bkp" data-id="${esc(b.id)}">${esc(dict.btnRestore)}</button>
       </td>
-    </tr>`).join("");
+    </tr>`).join("") || `<tr><td colspan="7" class="muted">${currentLang === "en" ? "No backups for selected filter." : "بکاپی برای فیلتر انتخاب‌شده یافت نشد."}</td></tr>`;
 }
 
-function renderEvents(events) {
-  document.getElementById("events-list").innerHTML = events.map((e) => `
+function renderBackups(backups) {
+  const all = backups || [];
+  const filtered = filterByDayBucket(all, (b) => b.created_at, bkpDayFilter);
+  const shown = filtered.slice(0, 10);
+  const sumEl = document.getElementById("bkp-summary-line");
+  if (sumEl) {
+    sumEl.textContent = currentLang === "en"
+      ? `Showing ${shown.length} of ${filtered.length} matching backup(s) (total: ${all.length}).`
+      : `نمایش ${shown.length} از ${filtered.length} بکاپ فیلترشده (کل: ${all.length} رکورد — محدود به ۱۰ رکورد اخیر).`;
+  }
+  document.getElementById("backups-tbody").innerHTML = buildBackupRowsHtml(shown);
+}
+
+function buildEventItemsHtml(list) {
+  return (list || []).map((e) => `
     <div class="event-item">
       <div>
         <strong>${esc(e.message)}</strong>
-        <div class="muted">${esc(e.details || "")} • ${esc(fmtDate(e.created_at))} • ${esc(e.actor)}</div>
+        <div class="muted">${esc(e.details || "")} • <span class="ltr-num">${esc(fmtDate(e.created_at))}</span> • ${esc(e.actor)}</div>
       </div>
       <span class="pill ${e.severity === 'critical' || e.severity === 'error' ? 'pill-danger' : e.severity === 'warning' ? 'pill-warn' : 'pill-info'}">${esc(e.severity)}</span>
-    </div>`).join("");
+    </div>`).join("") || `<div class="muted" style="padding:12px 0;">${currentLang === "en" ? "No events for selected filter." : "رویدادی برای فیلتر انتخاب‌شده یافت نشد."}</div>`;
 }
+
+function renderEvents(events) {
+  const all = events || [];
+  const filtered = filterByDayBucket(all, (e) => e.created_at, evDayFilter);
+  const shown = filtered.slice(0, 10);
+  const pill = document.getElementById("events-count-pill");
+  if (pill) pill.textContent = currentLang === "en" ? `Latest ${shown.length}` : `${shown.length} اخیر`;
+  const sumEl = document.getElementById("ev-summary-line");
+  if (sumEl) {
+    sumEl.textContent = currentLang === "en"
+      ? `Showing ${shown.length} of ${filtered.length} matching event(s).`
+      : `نمایش ${shown.length} از ${filtered.length} رویداد فیلترشده (محدود به ۱۰ رکورد اخیر).`;
+  }
+  document.getElementById("events-list").innerHTML = buildEventItemsHtml(shown);
+}
+
+function openRecordsModal(title, bodyHtml) {
+  const m = document.getElementById("records-viewer-modal");
+  const t = document.getElementById("rvm-title");
+  const b = document.getElementById("rvm-body");
+  if (!m || !t || !b) return;
+  t.textContent = title;
+  b.innerHTML = bodyHtml;
+  m.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+}
+function closeRecordsModal() {
+  document.getElementById("records-viewer-modal")?.classList.add("hidden");
+  document.body.style.overflow = "";
+}
+document.getElementById("btn-close-rvm")?.addEventListener("click", closeRecordsModal);
+document.getElementById("records-viewer-modal")?.addEventListener("click", (ev) => {
+  if (ev.target && ev.target.id === "records-viewer-modal") closeRecordsModal();
+});
+document.querySelectorAll("#bkp-day-filters [data-bkp-day]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    bkpDayFilter = btn.getAttribute("data-bkp-day") || "all";
+    document.querySelectorAll("#bkp-day-filters .day-pill").forEach((b) => b.classList.toggle("active", b === btn));
+    renderBackups(lastBackupsCache);
+  });
+});
+document.querySelectorAll("#ev-day-filters [data-ev-day]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    evDayFilter = btn.getAttribute("data-ev-day") || "all";
+    document.querySelectorAll("#ev-day-filters .day-pill").forEach((b) => b.classList.toggle("active", b === btn));
+    renderEvents(lastEventsCache);
+  });
+});
+document.getElementById("btn-open-bkp-modal")?.addEventListener("click", () => {
+  const n = Math.max(1, Math.min(500, Number(document.getElementById("bkp-modal-count")?.value || 100)));
+  const filtered = filterByDayBucket(lastBackupsCache, (b) => b.created_at, bkpDayFilter).slice(0, n);
+  const tbl = `<div class="table-wrap"><table><thead><tr><th>${currentLang === "en" ? "Version" : "نسخه"}</th><th>${currentLang === "en" ? "Server" : "سرور"}</th><th>${currentLang === "en" ? "Category" : "دسته"}</th><th>${currentLang === "en" ? "Size" : "حجم"}</th><th>${currentLang === "en" ? "Status" : "وضعیت"}</th><th>${currentLang === "en" ? "Date" : "تاریخ"}</th><th>${currentLang === "en" ? "Actions" : "عملیات"}</th></tr></thead><tbody>${buildBackupRowsHtml(filtered)}</tbody></table></div>`;
+  openRecordsModal(currentLang === "en" ? `Backups (${filtered.length} shown)` : `نمایش ${filtered.length} بکاپ اخیر`, tbl);
+});
+document.getElementById("btn-open-ev-modal")?.addEventListener("click", async () => {
+  const n = Math.max(1, Math.min(500, Number(document.getElementById("ev-modal-count")?.value || 100)));
+  try {
+    const fresh = await api(`/api/v1/events?limit=${n}`);
+    const filtered = filterByDayBucket(fresh || [], (e) => e.created_at, evDayFilter).slice(0, n);
+    openRecordsModal(currentLang === "en" ? `Events (${filtered.length} shown)` : `نمایش ${filtered.length} رویداد اخیر`, buildEventItemsHtml(filtered));
+  } catch (e) {
+    alert(e.message);
+  }
+});
 
 function renderSettings(st) {
   window._lastSettingsCache = st;
@@ -1190,6 +1724,8 @@ function openServerForm(id) {
   if (!id) {
     form.reset();
     document.getElementById("srv-port").value = "22";
+    const uEl = document.getElementById("srv-user");
+    if (uEl) uEl.value = "root";
     document.getElementById("srv-submit-btn").textContent = currentLang === "en" ? "Add Server" : "ثبت سرور";
     return;
   }
@@ -1198,6 +1734,8 @@ function openServerForm(id) {
   document.getElementById("srv-name").value = s.name || "";
   document.getElementById("srv-ip").value = s.ip || "";
   document.getElementById("srv-port").value = s.ssh_port || 22;
+  const uEl = document.getElementById("srv-user");
+  if (uEl) uEl.value = s.ssh_user || "root";
   document.getElementById("srv-location").value = s.location || (String(s.region || "").toLowerCase().includes("iran") ? "iran" : "foreign");
   document.getElementById("srv-role").value = s.role || "standby";
   document.getElementById("srv-tunnel-type").value = s.tunnel_type || "auto";
@@ -1219,16 +1757,24 @@ async function saveServer(ev) {
     name: String(f.get("name") || "").trim(),
     ip: String(f.get("ip") || "").trim(),
     ssh_port: Number(f.get("ssh_port")) || 22,
+    ssh_user: String(f.get("ssh_user") || "root").trim() || "root",
     location: String(f.get("location") || "foreign"),
     role: String(f.get("role") || "standby"),
     tunnel_type: String(f.get("tunnel_type") || "auto"),
     auto_heal_disabled: f.get("auto_heal") !== "on",
     auth_secret: String(f.get("auth_secret") || ""),
   };
+  let res;
   if (editId) {
-    await api(`/api/v1/servers/${encodeURIComponent(editId)}`, { method: "PUT", body: JSON.stringify(payload) });
+    res = await api(`/api/v1/servers/${encodeURIComponent(editId)}`, { method: "PUT", body: JSON.stringify(payload) });
   } else {
-    await api("/api/v1/servers", { method: "POST", body: JSON.stringify(payload) });
+    res = await api("/api/v1/servers", { method: "POST", body: JSON.stringify(payload) });
+  }
+  if (res && typeof res.ssh_reachable === "boolean") {
+    const msg = res.ssh_reachable
+      ? (currentLang === "en" ? `Server saved. SSH port reachable (${Number(res.latency_ms || 0).toFixed(1)} ms).` : `سرور ثبت شد. پورت SSH در دسترس است (${Number(res.latency_ms || 0).toFixed(1)} ms).`)
+      : (currentLang === "en" ? "Server saved, but SSH port is currently unreachable." : "سرور ثبت شد، اما پورت SSH فعلاً در دسترس نیست.");
+    alert(msg);
   }
   closeServerForm();
   refreshAll();
@@ -1262,11 +1808,18 @@ async function recoverSrv(id) {
 function openEditTunnel(id) {
   const t = (lastTunnelsCache || []).find((x) => x.id === id);
   if (!t) return;
-  const card = document.getElementById("tunnel-edit-card");
-  if (!card) return;
+  if (t.discovered && !confirm(currentLang === "en"
+    ? `This tunnel (${t.name}) was pre-existing on the server. Allow Rahban to edit it?`
+    : `این تانل (${t.name}) از قبل روی سرور وجود داشته است. آیا اجازه می‌دهید راهبان آن را ویرایش کند؟`)) return;
+  const modal = document.getElementById("tunnel-edit-modal");
+  if (!modal) return;
+  const fam = findFamilyForTransport(t.type || "backhaul_tcpmux");
+  populateFamilySelectFor("te-family", "te-type", fam);
+  const famSel = document.getElementById("te-family");
+  if (famSel) famSel.value = fam;
+  populateTransportSelectFor("te-type", fam, t.type || "");
   document.getElementById("te-id").value = t.id || "";
   document.getElementById("te-name").value = t.name || "";
-  document.getElementById("te-type").value = t.type || "";
   document.getElementById("te-iface").value = t.interface_name || "";
   document.getElementById("te-tun-port").value = t.tunnel_port || "";
   document.getElementById("te-ports").value = t.ports || "";
@@ -1277,8 +1830,9 @@ function openEditTunnel(id) {
   document.getElementById("te-auto-heal").checked = !!t.auto_heal_enabled;
   document.getElementById("te-apply").checked = true;
   document.getElementById("te-msg").textContent = "";
-  card.style.display = "block";
-  card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  modal.dataset.origType = t.type || "";
+  modal.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
 }
 
 function renderCommands(cmds) {
@@ -1304,10 +1858,13 @@ function renderCommands(cmds) {
     </tr>`).join("");
 }
 
+function closeTunnelEditModal() {
+  document.getElementById("tunnel-edit-modal")?.classList.add("hidden");
+  document.body.style.overflow = "";
+}
 document.addEventListener("click", (ev) => {
-  if (ev.target && ev.target.id === "btn-cancel-tun-edit") {
-    const card = document.getElementById("tunnel-edit-card");
-    if (card) card.style.display = "none";
+  if (ev.target && (ev.target.id === "btn-cancel-tun-edit" || ev.target.id === "tunnel-edit-modal")) {
+    closeTunnelEditModal();
   }
 });
 
@@ -1316,9 +1873,18 @@ document.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const id = document.getElementById("te-id").value;
   const msg = document.getElementById("te-msg");
+  const modal = document.getElementById("tunnel-edit-modal");
+  const origType = modal?.dataset?.origType || "";
+  const newType = document.getElementById("te-type").value.trim();
+  if (origType && newType && origType !== newType) {
+    const ok = confirm(currentLang === "en"
+      ? `Switch tunnel protocol from ${origType} to ${newType}?\n\nThe old tunnel/service will be safely deleted on both servers, the new one will be deployed, and port forwarding will be re-applied.`
+      : `آیا از تغییر پروتکل تانل از «${origType}» به «${newType}» مطمئن هستید؟\n\nتانل قبلی به‌صورت امن از روی دو سرور حذف می‌شود، تانل جدید ساخته خواهد شد و پورت‌فورواردها مجدداً اعمال می‌شوند.`);
+    if (!ok) return;
+  }
   const payload = {
     name: document.getElementById("te-name").value.trim(),
-    type: document.getElementById("te-type").value.trim(),
+    type: newType,
     interface_name: document.getElementById("te-iface").value.trim(),
     tunnel_port: Number(document.getElementById("te-tun-port").value || 0),
     ports: document.getElementById("te-ports").value.trim(),
@@ -1335,9 +1901,17 @@ document.addEventListener("submit", async (ev) => {
       body: JSON.stringify(payload),
     });
     const n = (res.command_ids || []).length;
-    msg.textContent = currentLang === "en"
-      ? `Saved (backup: ${res.backup_id}). Dispatched ${n} agent command(s).`
-      : `ذخیره شد (بکاپ: ${res.backup_id}). ${n} دستور واقعی برای ایجنت ارسال شد.`;
+    const cn = (res.cleanup_cmd_ids || []).length;
+    if (res.switched_from) {
+      msg.textContent = currentLang === "en"
+        ? `Switched ${res.switched_from} → ${newType} (backup: ${res.backup_id}). Cleanup: ${cn}, Deploy: ${n}.`
+        : `تغییر پروتکل ${res.switched_from} به ${newType} انجام شد (بکاپ: ${res.backup_id}). حذف قبلی: ${cn} | ساخت جدید: ${n}.`;
+    } else {
+      msg.textContent = currentLang === "en"
+        ? `Saved (backup: ${res.backup_id}). Dispatched ${n} agent command(s).`
+        : `ذخیره شد (بکاپ: ${res.backup_id}). ${n} دستور واقعی برای ایجنت ارسال شد.`;
+    }
+    if (modal) modal.dataset.origType = newType;
     refreshAll();
   } catch (e) {
     msg.textContent = (currentLang === "en" ? "Error: " : "خطا: ") + e.message;
@@ -1345,6 +1919,10 @@ document.addEventListener("submit", async (ev) => {
 });
 
 async function healTunnel(id) {
+  const t = (lastTunnelsCache || []).find((x) => x.id === id);
+  if (t && t.discovered && !confirm(currentLang === "en"
+    ? `This tunnel (${t.name}) was pre-existing on the server. Allow Rahban to restart/heal it?`
+    : `این تانل (${t.name}) از قبل روی سرور وجود داشته است. آیا اجازهٔ خودترمیمی/ری‌استارت آن را می‌دهید؟`)) return;
   await api(`/api/v1/tunnels/${encodeURIComponent(id)}/heal`, { method: "POST" });
   refreshAll();
 }
@@ -1354,6 +1932,10 @@ async function activateTunnel(id) {
   refreshAll();
 }
 async function toggleTunnel(id, disable) {
+  const t = (lastTunnelsCache || []).find((x) => x.id === id);
+  if (t && t.discovered && !confirm(currentLang === "en"
+    ? `This tunnel (${t.name}) was pre-existing on the server. Allow Rahban to ${disable ? "pause" : "restore"} it?`
+    : `این تانل (${t.name}) از قبل روی سرور وجود داشته است. آیا اجازه می‌دهید وضعیت آن تغییر کند؟`)) return;
   await api(`/api/v1/tunnels/${encodeURIComponent(id)}/toggle`, {
     method: "POST",
     body: JSON.stringify({ disabled: disable }),
@@ -1361,6 +1943,15 @@ async function toggleTunnel(id, disable) {
   refreshAll();
 }
 async function deleteTunnel(id) {
+  const t = (lastTunnelsCache || []).find((x) => x.id === id);
+  if (t && t.discovered) {
+    if (!confirm(currentLang === "en"
+      ? `Remove pre-existing tunnel (${t.name}) from Rahban list? (It will NOT be deleted from the server OS.)`
+      : `آیا تانل شناسایی‌شده (${t.name}) از لیست راهبان حذف شود؟ (برای امنیت، سرویس اصلی روی سیستم‌عامل سرور دست‌نخورده باقی می‌ماند.)`)) return;
+    await api(`/api/v1/tunnels/${encodeURIComponent(id)}`, { method: "DELETE" });
+    refreshAll();
+    return;
+  }
   if (!confirm(currentLang === "en" ? "Delete this tunnel? (An encrypted backup will be saved first)" : "آیا از حذف این تانل مطمئن هستید؟ (ابتدا بکاپ رمزنگاری‌شده ذخیره می‌شود)")) return;
   await api(`/api/v1/tunnels/${encodeURIComponent(id)}`, { method: "DELETE" });
   refreshAll();
@@ -1737,7 +2328,44 @@ function syncConcurrentTunnelDropdowns() {
     tunSel.innerHTML = (lastTunnelsCache || []).map((t) => `<option value="${esc(t.id)}">${esc(t.name)} (${esc(t.type)})</option>`).join("");
     if (prev) tunSel.value = prev;
   }
+  const btPrimSel = document.getElementById("bt-primary-select");
+  if (btPrimSel) {
+    const prev = btPrimSel.value;
+    const managed = (lastTunnelsCache || []).filter((t) => !t.discovered);
+    const list = managed.length ? managed : (lastTunnelsCache || []);
+    btPrimSel.innerHTML = list.map((t) => `<option value="${esc(t.id)}">${esc(t.name)} (${esc(t.type)}${t.ports ? " | FWD " + esc(t.ports) : ""})</option>`).join("");
+    if (prev && list.some((t) => t.id === prev)) btPrimSel.value = prev;
+    syncBackupFormFromPrimary();
+  }
+  const taTunSel = document.getElementById("ta-tunnel-select");
+  if (taTunSel) {
+    const prev = taTunSel.value;
+    taTunSel.innerHTML = `<option value="">${currentLang === "en" ? "All / Server level" : "همه / سطح سرور"}</option>` +
+      (lastTunnelsCache || []).map((t) => `<option value="${esc(t.id)}">${esc(t.name)} (${esc(t.type)})</option>`).join("");
+    if (prev) taTunSel.value = prev;
+  }
 }
+
+function syncBackupFormFromPrimary() {
+  const primId = document.getElementById("bt-primary-select")?.value;
+  const prim = (lastTunnelsCache || []).find((t) => t.id === primId);
+  if (!prim) return;
+  const portsEl = document.getElementById("bt-ports");
+  const grpEl = document.getElementById("bt-group");
+  const nameEl = document.getElementById("bt-name");
+  const portEl = document.getElementById("bt-tun-port");
+  if (portsEl && !portsEl.value) portsEl.value = prim.ports || "";
+  if (grpEl && !grpEl.value) grpEl.value = prim.failover_group || ("grp-" + (prim.interface_name || prim.id.slice(-6)));
+  if (nameEl && !nameEl.value) nameEl.value = `${prim.name}-Backup`;
+  if (portEl && !portEl.value) portEl.value = prim.tunnel_port ? String(Math.min(65534, Number(prim.tunnel_port) + 10)) : "3091";
+}
+document.getElementById("bt-primary-select")?.addEventListener("change", () => {
+  ["bt-ports", "bt-group", "bt-name", "bt-tun-port"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  syncBackupFormFromPrimary();
+});
 
 async function loadTrafficSplit() {
   try {
@@ -1757,7 +2385,22 @@ function renderTrafficSplit(cfg) {
   if (en) en.checked = !!cfg.enabled;
   if (ex) ex.checked = cfg.auto_exclude_down !== false;
   if (af && cfg.affinity_mode) af.value = cfg.affinity_mode;
-  if (pill) pill.textContent = cfg.enabled ? "ON" : "OFF";
+  if (pill) {
+    const dp = cfg.data_plane_status || "";
+    if (!cfg.enabled) {
+      pill.textContent = "OFF";
+      pill.className = "pill pill-info";
+    } else if (dp === "applied") {
+      pill.textContent = currentLang === "en" ? "ON (nftables active)" : "ON (اعمال‌شده)";
+      pill.className = "pill pill-ok";
+    } else if (dp === "failed") {
+      pill.textContent = currentLang === "en" ? "ON (apply failed)" : "ON (خطا)";
+      pill.className = "pill pill-err";
+    } else {
+      pill.textContent = currentLang === "en" ? "ON (pending)" : "ON (در انتظار)";
+      pill.className = "pill pill-warn";
+    }
+  }
   if (!tb) return;
   const rules = cfg.rules || [];
   const shares = cfg.active_shares || {};
@@ -1836,10 +2479,11 @@ document.getElementById("concurrent-tunnel-form")?.addEventListener("submit", as
         priority: Number(f.get("priority") || 10),
         interface_name: String(f.get("interface_name") || "").trim(),
         is_backup: f.get("is_backup") === "on",
-        is_primary: f.get("is_backup") !== "on",
+        is_primary: false,
       }),
     });
-    if (msg) msg.textContent = `تانل همزمان ${res.name} با پورت تانل ${res.tunnel_port} و پورت کانفیگ ${res.ports || "-"} ثبت شد.`;
+    const created = res.tunnel || res;
+    if (msg) msg.textContent = `تانل همزمان ${created.name} با پورت تانل ${created.tunnel_port} و پورت کانفیگ ${created.ports || "-"} ثبت شد.`;
     ev.target.reset();
     refreshAll();
     loadTrafficSplit();
@@ -1848,7 +2492,116 @@ document.getElementById("concurrent-tunnel-form")?.addEventListener("submit", as
   }
 });
 
+function openTunnelWizardModal() {
+  document.getElementById("tunnel-wizard-modal")?.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+}
+function closeTunnelWizardModal() {
+  document.getElementById("tunnel-wizard-modal")?.classList.add("hidden");
+  document.body.style.overflow = "";
+}
+document.getElementById("btn-open-tunnel-wizard")?.addEventListener("click", () => {
+  syncConcurrentTunnelDropdowns();
+  openTunnelWizardModal();
+});
+document.getElementById("btn-close-tunnel-wizard")?.addEventListener("click", closeTunnelWizardModal);
+document.getElementById("tunnel-wizard-modal")?.addEventListener("click", (ev) => {
+  if (ev.target && ev.target.id === "tunnel-wizard-modal") closeTunnelWizardModal();
+});
+document.querySelectorAll("#tw-modal-tabs [data-tw-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const key = btn.getAttribute("data-tw-tab");
+    document.querySelectorAll("#tw-modal-tabs .modal-tab").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll("#tunnel-wizard-modal .modal-tab-panel").forEach((p) => {
+      p.classList.toggle("active", p.id === "tw-panel-" + key);
+    });
+    if (key === "concurrent" || key === "backup") {
+      syncConcurrentTunnelDropdowns();
+    }
+  });
+});
+document.getElementById("backup-tunnel-form")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const f = new FormData(ev.target);
+  const msg = document.getElementById("bt-msg");
+  const primId = document.getElementById("bt-primary-select")?.value || "";
+  const prim = (lastTunnelsCache || []).find((t) => t.id === primId);
+  if (!prim) {
+    if (msg) msg.textContent = currentLang === "en" ? "Please select a primary tunnel." : "لطفاً ابتدا تانل اصلی مرجع را انتخاب کنید.";
+    return;
+  }
+  try {
+    const res = await api("/api/v1/tunnels", {
+      method: "POST",
+      body: JSON.stringify({
+        name: String(f.get("name") || "").trim(),
+        source_server_id: prim.source_server_id,
+        target_server_id: prim.target_server_id,
+        type: String(f.get("type") || "backhaul_tcpmux").trim(),
+        tunnel_port: Number(f.get("tunnel_port") || 0),
+        ports: String(f.get("ports") || prim.ports || "").trim(),
+        failover_group: String(f.get("failover_group") || prim.failover_group || "").trim(),
+        priority: Number(f.get("priority") || 20),
+        interface_name: String(f.get("interface_name") || "").trim(),
+        is_backup: true,
+        is_primary: false,
+      }),
+    });
+    const created = res.tunnel || res;
+    const cmds = (res.command_ids || []).length;
+    if (msg) msg.textContent = currentLang === "en"
+      ? `Backup tunnel ${created.name} created (port ${created.tunnel_port}, ${cmds} agent cmd(s) queued).`
+      : `تانل پشتیبان ${created.name} با پورت ${created.tunnel_port} ثبت شد (${cmds} دستور واقعی صف‌بندی شد).`;
+    ev.target.reset();
+    refreshAll();
+    loadTrafficSplit();
+  } catch (e) {
+    if (msg) msg.textContent = (currentLang === "en" ? "Error: " : "خطا: ") + e.message;
+  }
+});
+function openCommandsModal() {
+  document.getElementById("agent-commands-modal")?.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+}
+function closeCommandsModal() {
+  document.getElementById("agent-commands-modal")?.classList.add("hidden");
+  document.body.style.overflow = "";
+}
+document.getElementById("btn-open-commands-modal")?.addEventListener("click", openCommandsModal);
+document.getElementById("btn-close-commands-modal")?.addEventListener("click", closeCommandsModal);
+document.getElementById("agent-commands-modal")?.addEventListener("click", (ev) => {
+  if (ev.target && ev.target.id === "agent-commands-modal") closeCommandsModal();
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") { closeTunnelWizardModal(); closeCommandsModal(); closeTunnelEditModal(); closeRecordsModal(); }
+});
+document.getElementById("btn-probe-matrix")?.addEventListener("click", runProbeMatrix);
 document.getElementById("btn-discover-tunnels")?.addEventListener("click", discoverExistingTunnels);
+(async () => {
+  const el = document.getElementById("toggle-discover-ext");
+  if (!el) return;
+  el.addEventListener("change", async () => {
+    try {
+      const cur = await api("/api/v1/settings");
+      cur.discover_external_tunnels = !!el.checked;
+      await api("/api/v1/settings", { method: "PUT", body: JSON.stringify(cur) });
+      refreshAll();
+    } catch (e) {
+      el.checked = !el.checked;
+      alert(e.message);
+    }
+  });
+})();
+async function syncDiscoverExtToggle() {
+  const el = document.getElementById("toggle-discover-ext");
+  if (!el) return;
+  try {
+    const cur = await api("/api/v1/settings");
+    el.checked = !!cur.discover_external_tunnels;
+  } catch {}
+}
+document.querySelector('[data-tab="tunnels"]')?.addEventListener("click", syncDiscoverExtToggle);
+setTimeout(syncDiscoverExtToggle, 400);
 document.getElementById("btn-opt-inspect")?.addEventListener("click", inspectOptimize);
 document.getElementById("btn-opt-apply")?.addEventListener("click", applyOptimize);
 document.getElementById("btn-opt-rollback")?.addEventListener("click", rollbackOptimize);
@@ -1933,19 +2686,32 @@ function renderTrafficAudit(sum) {
   if (!tb) return;
   const en = currentLang === "en";
   tb.innerHTML = (sum.items || []).map((it) => {
-    const badge = it.ratio_anomaly
-      ? `<span class="pill pill-err">${en ? "High Multiplier" : "ضریب بالا"}</span>`
-      : `<span class="pill pill-ok">${en ? "Normal" : "عادی"}</span>`;
+    let badge;
+    if (it.multiplier_verdict === "high_multiplier" || it.ratio_anomaly) {
+      badge = `<span class="pill pill-err">${en ? "High Multiplier" : "دارای ضریب بالا"}</span>`;
+    } else if (it.multiplier_verdict === "no_multiplier") {
+      badge = `<span class="pill pill-ok">${en ? "No Multiplier" : "بدون ضریب"}</span>`;
+    } else if (it.multiplier_verdict === "normal_overhead") {
+      badge = `<span class="pill pill-info">${en ? "Normal Overhead" : "سربار طبیعی"}</span>`;
+    } else {
+      badge = `<span class="pill pill-warn">${en ? "Pending Data" : "در انتظار داده"}</span>`;
+    }
+    const tunLabel = it.tunnel_name ? `<div class="muted" style="font-size:11px;">${esc(it.tunnel_name)}</div>` : "";
+    const multTxt = it.billing_multiplier ? `${Number(it.billing_multiplier).toFixed(2)}x` : "—";
+    const multPctTxt = it.billing_multiplier
+      ? `${Number(it.billing_multiplier_pct || 0) >= 0 ? "+" : ""}${Number(it.billing_multiplier_pct || 0).toFixed(1)}%`
+      : "—";
     return `<tr>
-      <td><strong>${esc(it.server_name)}</strong> <span class="muted ltr-num">${esc(it.ip)}</span></td>
+      <td><strong>${esc(it.server_name)}</strong> <span class="muted ltr-num">${esc(it.ip)}</span>${tunLabel}</td>
       <td class="ltr-num">${Number(it.real_payload_gb || 0).toFixed(2)}</td>
       <td class="ltr-num">${Number(it.tunnel_raw_gb || 0).toFixed(2)}</td>
       <td class="ltr-num">${Number(it.overhead_gb || 0).toFixed(2)} GB (${Number(it.overhead_pct || 0).toFixed(1)}%)</td>
       <td class="ltr-num">${Number(it.datacenter_billed_gb || 0).toFixed(2)}</td>
-      <td class="ltr-num">${it.billing_multiplier ? Number(it.billing_multiplier).toFixed(2) + "x" : "—"}</td>
+      <td class="ltr-num">${multTxt}</td>
+      <td class="ltr-num">${multPctTxt}</td>
       <td>${badge}</td>
     </tr>`;
-  }).join("") || `<tr><td colspan="7" class="muted">${en ? "No traffic records yet" : "هنوز رکورد ترافیکی ثبت نشده"}</td></tr>`;
+  }).join("") || `<tr><td colspan="8" class="muted">${en ? "No traffic records yet" : "هنوز رکورد ترافیکی ثبت نشده"}</td></tr>`;
 }
 
 document.getElementById("traffic-audit-form")?.addEventListener("submit", async (ev) => {
@@ -1956,6 +2722,7 @@ document.getElementById("traffic-audit-form")?.addEventListener("submit", async 
       method: "POST",
       body: JSON.stringify({
         server_id: String(f.get("server_id") || ""),
+        tunnel_id: String(f.get("tunnel_id") || ""),
         real_payload_gb: Number(f.get("real_payload_gb") || 0),
         tunnel_raw_gb: Number(f.get("tunnel_raw_gb") || 0),
         datacenter_billed_gb: Number(f.get("datacenter_billed_gb") || 0),
@@ -1964,6 +2731,7 @@ document.getElementById("traffic-audit-form")?.addEventListener("submit", async 
     });
     renderTrafficAudit(sum);
     ev.target.reset();
+    loadTrafficAudit();
   } catch (e) {
     alert((currentLang === "en" ? "Error: " : "خطا: ") + e.message);
   }
@@ -1976,18 +2744,23 @@ document.getElementById("btn-bh-plan")?.addEventListener("click", async () => {
   if (!form || !out) return;
   const f = new FormData(form);
   const srcSrv = lastServersCache.find((s) => s.id === String(f.get("source_server_id") || ""));
+  const dstSrv = lastServersCache.find((s) => s.id === String(f.get("target_server_id") || ""));
+  const tr = String(f.get("type") || "backhaul_tcpmux");
+  const isIPX = tr.startsWith("backhaul_ipx_");
   const portsRaw = String(f.get("ports") || "443").split(",").map((x) => x.trim()).filter(Boolean);
   try {
+    const body = {
+      id: String(f.get("interface_name") || f.get("name") || "bh1").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24) || "bh1",
+      transport: tr,
+      server_ip: isIPX && dstSrv ? dstSrv.ip : (srcSrv ? srcSrv.ip : "198.51.100.10"),
+      local_ip: srcSrv ? srcSrv.ip : "",
+      tunnel_port: Number(f.get("tunnel_port") || 3080),
+      ports: portsRaw,
+      accept_udp: true,
+    };
     const plan = await api("/api/v1/backhaul/plan", {
       method: "POST",
-      body: JSON.stringify({
-        id: String(f.get("interface_name") || f.get("name") || "bh1").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24) || "bh1",
-        transport: String(f.get("type") || "backhaul_tcpmux"),
-        server_ip: srcSrv ? srcSrv.ip : "198.51.100.10",
-        tunnel_port: Number(f.get("tunnel_port") || 3080),
-        ports: portsRaw,
-        accept_udp: true,
-      }),
+      body: JSON.stringify(body),
     });
     out.style.display = "block";
     out.textContent = `# === SERVER (${plan.config_path}) ===\n${plan.server_config}\n# === CLIENT (${plan.config_path}) ===\n${plan.client_config}\n# === SERVER INSTALL CMD ===\n${plan.server_command}\n\n# === CLIENT INSTALL CMD ===\n${plan.client_command}`;
@@ -2004,15 +2777,20 @@ document.getElementById("btn-bh-deploy")?.addEventListener("click", async () => 
   if (!form || !out) return;
   const f = new FormData(form);
   const srcId = String(f.get("source_server_id") || "");
+  const dstId = String(f.get("target_server_id") || "");
   const srcSrv = lastServersCache.find((s) => s.id === srcId);
+  const dstSrv = lastServersCache.find((s) => s.id === dstId);
+  const tr = String(f.get("type") || "backhaul_tcpmux");
+  const isIPX = tr.startsWith("backhaul_ipx_");
   const portsRaw = String(f.get("ports") || "443").split(",").map((x) => x.trim()).filter(Boolean);
   try {
     const res = await api("/api/v1/backhaul/deploy", {
       method: "POST",
       body: JSON.stringify({
         id: String(f.get("interface_name") || f.get("name") || "bh1").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24) || "bh1",
-        transport: String(f.get("type") || "backhaul_tcpmux"),
-        server_ip: srcSrv ? srcSrv.ip : "198.51.100.10",
+        transport: tr,
+        server_ip: isIPX && dstSrv ? dstSrv.ip : (srcSrv ? srcSrv.ip : "198.51.100.10"),
+        local_ip: srcSrv ? srcSrv.ip : "",
         tunnel_port: Number(f.get("tunnel_port") || 3080),
         ports: portsRaw,
         accept_udp: true,

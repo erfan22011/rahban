@@ -3,6 +3,7 @@ package backhaul
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -24,18 +25,38 @@ const (
 
 var validIDRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
 
-// ValidTransports enumerates every transport supported by backhaul-ir_spoof.
+// ValidTransports enumerates every transport & IPX profile supported by backhaul-ir_spoof 0.1.0.
 var ValidTransports = map[string]bool{
-	"tcp":     true,
-	"tcpmux":  true,
-	"xtcpmux": true,
-	"ws":      true,
-	"wss":     true,
-	"wsmux":   true,
-	"wssmux":  true,
-	"xwsmux":  true,
-	"anytls":  true,
-	"tun":     true,
+	"tcp":      true,
+	"tcpmux":   true,
+	"xtcpmux":  true,
+	"ws":       true,
+	"wss":      true,
+	"wsmux":    true,
+	"wssmux":   true,
+	"xwsmux":   true,
+	"anytls":   true,
+	"tun":      true,
+	"ipx_icmp": true,
+	"ipx_gre":  true,
+	"ipx_ipip": true,
+	"ipx_udp":  true,
+	"ipx_tcp":  true,
+	"ipx_bip":  true,
+}
+
+// IsIPXTransport reports whether tr is one of the 6 backhaul-ir_spoof raw IPv4 IPX profiles.
+func IsIPXTransport(tr string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(tr)), "ipx_")
+}
+
+// GenerateIPXPSK generates a 32-byte random secret encoded as standard base64 for backhaul-ir_spoof IPX.
+func GenerateIPXPSK() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(b), nil
 }
 
 // MapTunnelType maps Rahban's models.TunnelType string to a backhaul-ir_spoof transport name.
@@ -62,6 +83,18 @@ func MapTunnelType(tunnelType string) string {
 		return "anytls"
 	case "backhaul_tun", "tun":
 		return "tun"
+	case "backhaul_ipx_icmp", "ipx_icmp":
+		return "ipx_icmp"
+	case "backhaul_ipx_gre", "ipx_gre":
+		return "ipx_gre"
+	case "backhaul_ipx_ipip", "ipx_ipip":
+		return "ipx_ipip"
+	case "backhaul_ipx_udp", "ipx_udp":
+		return "ipx_udp"
+	case "backhaul_ipx_tcp", "ipx_tcp":
+		return "ipx_tcp"
+	case "backhaul_ipx_bip", "ipx_bip":
+		return "ipx_bip"
 	default:
 		return ""
 	}
@@ -72,10 +105,11 @@ type PlanRequest struct {
 	ID         string   `json:"id"`
 	Transport  string   `json:"transport"`
 	ServerIP   string   `json:"server_ip"`
+	LocalIP    string   `json:"local_ip,omitempty"` // used by IPX listen_ip
 	TunnelPort int      `json:"tunnel_port"`
 	Ports      []string `json:"ports"` // e.g. ["443", "8080=9000"]
 	AcceptUDP  bool     `json:"accept_udp"`
-	Token      string   `json:"token,omitempty"` // optional; random 32-byte hex generated if empty
+	Token      string   `json:"token,omitempty"` // optional; random 32-byte hex (or base64 PSK for IPX) generated if empty
 }
 
 // PlanResult contains validated TOML configs, systemd units, and shell commands.
@@ -161,6 +195,34 @@ func formatTOMLStringSlice(items []string) string {
 	return "[" + strings.Join(quoted, ", ") + "]"
 }
 
+// shortTunIface guarantees a valid Linux IFNAMSIZ (<= 15 chars) interface name for TUN/IPX
+// without duplicating the "bh-" prefix (so OS iface matches Core's tunnel.InterfaceName).
+func shortTunIface(id string) string {
+	trimmed := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(id)), "bh-")
+	clean := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			return r
+		}
+		return -1
+	}, trimmed)
+	if clean == "" {
+		clean = "1"
+	}
+	if len(clean) > 10 {
+		clean = clean[len(clean)-10:]
+	}
+	return "bh-" + clean
+}
+
+// ipxSubnetOctet returns a deterministic third octet (1..250) so concurrent IPX tunnels never collide on 10.201.0.0/30.
+func ipxSubnetOctet(id string) int {
+	h := 0
+	for i := 0; i < len(id); i++ {
+		h = (h*31 + int(id[i])) % 250
+	}
+	return h + 1
+}
+
 // BuildPlan validates all parameters and renders real, runnable backhaul-ir_spoof TOML configs.
 func BuildPlan(req PlanRequest) (*PlanResult, string, error) {
 	id, err := NormalizeID(req.ID)
@@ -190,8 +252,13 @@ func BuildPlan(req PlanRequest) (*PlanResult, string, error) {
 	}
 
 	tok := strings.TrimSpace(req.Token)
+	isIPX := IsIPXTransport(tr)
 	if tok == "" {
-		tok, err = GenerateToken()
+		if isIPX {
+			tok, err = GenerateIPXPSK()
+		} else {
+			tok, err = GenerateToken()
+		}
 		if err != nil {
 			return nil, "", err
 		}
@@ -206,6 +273,60 @@ func BuildPlan(req PlanRequest) (*PlanResult, string, error) {
 	svcName := "rahban-bh-" + id + ".service"
 
 	// Render exact backhaul-ir_spoof 0.1.0 TOML schema (verified against `backhaul -check`).
+	var serverCfg, clientCfg string
+	if isIPX {
+		profile := strings.TrimPrefix(tr, "ipx_")
+		iface := shortTunIface(id)
+		oct := ipxSubnetOctet(id)
+		localIP := strings.TrimSpace(req.LocalIP)
+		if localIP == "" || net.ParseIP(localIP) == nil {
+			localIP = "0.0.0.0"
+		}
+		serverCfg = fmt.Sprintf(`[transport]
+type = "tun"
+
+[security]
+psk = %q
+
+[tun]
+encapsulation = "ipx"
+name = %q
+local_addr = "10.201.%d.1/30"
+remote_addr = "10.201.%d.2/30"
+mtu = 1400
+
+[ipx]
+mode = "server"
+profile = %q
+listen_ip = %q
+dst_ip = %q
+
+[logging]
+log_level = "info"
+`, tok, iface, oct, oct, profile, localIP, ip)
+		clientCfg = fmt.Sprintf(`[transport]
+type = "tun"
+
+[security]
+psk = %q
+
+[tun]
+encapsulation = "ipx"
+name = %q
+local_addr = "10.201.%d.2/30"
+remote_addr = "10.201.%d.1/30"
+mtu = 1400
+
+[ipx]
+mode = "client"
+profile = %q
+listen_ip = %q
+dst_ip = %q
+
+[logging]
+log_level = "info"
+`, tok, iface, oct, oct, profile, localIP, ip)
+	} else {
 	muxBlock := ""
 	if strings.HasSuffix(tr, "mux") {
 		muxBlock = `
@@ -254,7 +375,7 @@ write_timeout_ms = 3
 `
 	}
 
-	serverCfg := fmt.Sprintf(`[transport]
+	serverCfg = fmt.Sprintf(`[transport]
 type = %q
 heartbeat_interval = 10
 heartbeat_timeout = 25
@@ -279,7 +400,7 @@ workers = 0
 log_level = "info"
 `, tr, acceptUDPLine, tok, req.TunnelPort, formatTOMLStringSlice(ports), portsForwarder, acceptUDPBlock, muxBlock, tunServerBlock)
 
-	clientCfg := fmt.Sprintf(`[transport]
+	clientCfg = fmt.Sprintf(`[transport]
 type = %q
 heartbeat_interval = 10
 heartbeat_timeout = 25
@@ -302,6 +423,7 @@ workers = 0
 [logging]
 log_level = "info"
 `, tr, clientPoolLine, tok, ip, req.TunnelPort, muxBlock, tunClientBlock)
+	}
 
 	unitTpl := func(desc string) string {
 		return fmt.Sprintf(`[Unit]

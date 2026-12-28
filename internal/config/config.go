@@ -65,7 +65,7 @@ func LoadCoreConfig() CoreConfig {
 		EnableMTLS:       getEnvBool("SENTINEL_ENABLE_MTLS", !devMode),
 		MonitorNormalSec: getEnvInt("SENTINEL_MONITOR_NORMAL_SEC", 15),
 		MonitorFastSec:   getEnvInt("SENTINEL_MONITOR_FAST_SEC", 5),
-		RateLimitPerMin:  getEnvInt("SENTINEL_RATE_LIMIT_PER_MIN", 240),
+		RateLimitPerMin:  getEnvInt("SENTINEL_RATE_LIMIT_PER_MIN", 1200),
 		BackupRetention:  getEnvInt("SENTINEL_BACKUP_RETENTION", 20),
 		LeaderID:         host,
 	}
