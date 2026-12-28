@@ -92,12 +92,13 @@ func extractIP(remoteAddr string) string {
 }
 
 func (s *Server) registerRoutes(staticDir string) {
-	// Real-time WebSocket stream (authenticated via Bearer header or ?token=)
+	// Real-time WebSocket stream (authenticated via one-time ?ticket= or Bearer header)
 	s.mux.HandleFunc("/ws", s.handleAuthWS)
 
 	// Health & Overview
 	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/v1/summary", s.authed(security.RoleViewer, s.handleSummary))
+	s.mux.HandleFunc("POST /api/v1/ws-ticket", s.authed(security.RoleViewer, s.handleIssueWSTicket))
 	s.mux.HandleFunc("POST /api/v1/auth/change-token", s.authed(security.RoleAdmin, s.handleChangeToken))
 
 	// Servers
@@ -179,6 +180,12 @@ func (s *Server) registerRoutes(staticDir string) {
 	s.mux.HandleFunc("GET /api/v1/lb", s.authed(security.RoleViewer, s.handleGetLB))
 	s.mux.HandleFunc("PUT /api/v1/lb", s.authed(security.RoleAdmin, s.handleUpdateLB))
 
+	// Phase 1 Unified Infrastructure Foundation: Cluster & Self-Healing Status
+	s.mux.HandleFunc("GET /api/v1/cluster", s.authed(security.RoleViewer, s.handleGetCluster))
+	s.mux.HandleFunc("POST /api/v1/cluster", s.authed(security.RoleAdmin, s.handleUpdateCluster))
+	s.mux.HandleFunc("POST /api/v1/cluster/nodes/{id}/{action}", s.authed(security.RoleAdmin, s.handleClusterNodeAction))
+	s.mux.HandleFunc("GET /api/v1/healing/status", s.authed(security.RoleViewer, s.handleGetHealingStatus))
+
 	// Events, Audit & Settings
 	s.mux.HandleFunc("GET /api/v1/events", s.authed(security.RoleViewer, s.handleListEvents))
 	s.mux.HandleFunc("GET /api/v1/audit", s.authed(security.RoleViewer, s.handleListAudit))
@@ -224,13 +231,37 @@ func (s *Server) authed(required security.Role, h authedHandler) http.HandlerFun
 	}
 }
 
+func (s *Server) handleIssueWSTicket(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	ticket, exp, err := s.engine.Auth.IssueWSTicket(p)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ticket":      ticket,
+		"expires_at":  exp,
+		"ttl_seconds": int(time.Until(exp).Seconds()),
+	})
+}
+
 func (s *Server) handleAuthWS(w http.ResponseWriter, r *http.Request) {
+	// Preferred: single-use short-lived ticket bound to the authenticated principal.
+	if ticket := strings.TrimSpace(r.URL.Query().Get("ticket")); ticket != "" {
+		if _, ok := s.engine.Auth.ConsumeWSTicket(ticket); !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired websocket ticket"})
+			return
+		}
+		s.engine.Hub.HandleWS(w, r)
+		return
+	}
+	// Supported for non-browser API clients: Authorization: Bearer <token>.
 	bearer := ""
 	authHdr := r.Header.Get("Authorization")
 	if strings.HasPrefix(authHdr, "Bearer ") {
 		bearer = strings.TrimSpace(strings.TrimPrefix(authHdr, "Bearer "))
 	}
-	if bearer == "" {
+	// Legacy ?token= is disabled by default; opt in explicitly via RAHBAN_ALLOW_LEGACY_WS_TOKEN=1.
+	if bearer == "" && os.Getenv("RAHBAN_ALLOW_LEGACY_WS_TOKEN") == "1" {
 		bearer = r.URL.Query().Get("token")
 	}
 	if _, ok := s.engine.Auth.Authenticate(bearer); !ok {
@@ -2471,23 +2502,96 @@ func (s *Server) handleListBackups(w http.ResponseWriter, _ *http.Request, _ sec
 	writeJSON(w, http.StatusOK, s.engine.Store.ListBackups())
 }
 
+const backupSchemaVersion = 1
+
+type controllerBackupPayload struct {
+	SchemaVersion int                 `json:"schema_version"`
+	Scope         string              `json:"scope"`
+	Servers       []*models.Server    `json:"servers"`
+	Tunnels       []*models.Tunnel    `json:"tunnels"`
+	DNS           []*models.DNSRecord `json:"dns"`
+	Settings      *models.Settings    `json:"settings"`
+	TakenAt       time.Time           `json:"taken_at"`
+}
+
+func validateControllerBackupPayload(snap *controllerBackupPayload) error {
+	if snap.SchemaVersion < 0 || snap.SchemaVersion > backupSchemaVersion {
+		return fmt.Errorf("unsupported backup schema version: %d (supported: 0-%d)", snap.SchemaVersion, backupSchemaVersion)
+	}
+	if snap.Servers == nil && snap.Tunnels == nil && snap.DNS == nil && snap.Settings == nil {
+		return fmt.Errorf("backup payload is empty or not a recognized controller snapshot")
+	}
+	seenServers := make(map[string]struct{}, len(snap.Servers))
+	for _, srv := range snap.Servers {
+		if srv == nil || strings.TrimSpace(srv.ID) == "" {
+			return fmt.Errorf("backup contains server record with empty ID")
+		}
+		if _, dup := seenServers[srv.ID]; dup {
+			return fmt.Errorf("backup contains duplicate server ID: %s", srv.ID)
+		}
+		seenServers[srv.ID] = struct{}{}
+	}
+	seenTunnels := make(map[string]struct{}, len(snap.Tunnels))
+	for _, t := range snap.Tunnels {
+		if t == nil || strings.TrimSpace(t.ID) == "" {
+			return fmt.Errorf("backup contains tunnel record with empty ID")
+		}
+		if _, dup := seenTunnels[t.ID]; dup {
+			return fmt.Errorf("backup contains duplicate tunnel ID: %s", t.ID)
+		}
+		seenTunnels[t.ID] = struct{}{}
+	}
+	seenDNS := make(map[string]struct{}, len(snap.DNS))
+	for _, d := range snap.DNS {
+		if d == nil || strings.TrimSpace(d.ID) == "" {
+			return fmt.Errorf("backup contains DNS record with empty ID")
+		}
+		if _, dup := seenDNS[d.ID]; dup {
+			return fmt.Errorf("backup contains duplicate DNS record ID: %s", d.ID)
+		}
+		seenDNS[d.ID] = struct{}{}
+	}
+	return nil
+}
+
+func backupScopeDisclosure() map[string]any {
+	return map[string]any{
+		"scope":           "controller_state_snapshot",
+		"merge_semantics": "upsert_only_does_not_delete_newer_entities",
+		"included":        []string{"servers_metadata", "tunnels_metadata", "dns_records", "settings"},
+		"excluded":        []string{"remote_os_files", "remote_firewall_rules", "remote_routing_tables", "remote_certificates", "vps_provider_state", "encrypted_secrets"},
+	}
+}
+
 func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request, p security.Principal) {
 	var in struct {
 		ServerID    string `json:"server_id"`
 		Category    string `json:"category"`
 		Description string `json:"description"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&in)
-	if in.Category == "" {
-		in.Category = "full_config"
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
+			return
+		}
 	}
-	payload, _ := json.Marshal(map[string]any{
-		"servers":  s.engine.Store.ListServers(),
-		"tunnels":  s.engine.Store.ListTunnels(),
-		"dns":      s.engine.Store.ListDNSRecords(),
-		"settings": s.engine.Store.GetSettings(),
-		"taken_at": time.Now().UTC(),
+	if in.Category == "" {
+		in.Category = "controller_state"
+	}
+	settings := s.engine.Store.GetSettings()
+	payload, err := json.Marshal(controllerBackupPayload{
+		SchemaVersion: backupSchemaVersion,
+		Scope:         "controller_state_snapshot",
+		Servers:       s.engine.Store.ListServers(),
+		Tunnels:       s.engine.Store.ListTunnels(),
+		DNS:           s.engine.Store.ListDNSRecords(),
+		Settings:      &settings,
+		TakenAt:       time.Now().UTC(),
 	})
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to marshal backup payload: " + err.Error()})
+		return
+	}
 	rec, err := s.engine.Backup.CreateSnapshot(in.ServerID, in.Category, in.Description, payload)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -2496,10 +2600,18 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request, p se
 	s.engine.RecordAudit(p.Name, string(p.Role), "backup_create", rec.ID, "ok", rec.Category, r.RemoteAddr)
 	s.engine.RecordEvent(models.Event{
 		Type: "backup_created", Severity: "info", ServerID: rec.ServerID,
-		Message: "نسخه پشتیبان رمزنگاری‌شده (AES-256-GCM) ساخته و تأیید شد",
+		Message: "نسخه پشتیبان رمزنگاری‌شده وضعیت کنترلر (AES-256-GCM) ساخته و تأیید شد",
 		Actor:   p.Name,
 	})
-	writeJSON(w, http.StatusCreated, rec)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"backup":     rec,
+		"id":         rec.ID,
+		"version":    rec.Version,
+		"status":     rec.Status,
+		"verified":   rec.Verified,
+		"sha256":     rec.SHA256,
+		"disclosure": backupScopeDisclosure(),
+	})
 }
 
 func (s *Server) handleVerifyBackup(w http.ResponseWriter, r *http.Request, _ security.Principal) {
@@ -2512,57 +2624,93 @@ func (s *Server) handleVerifyBackup(w http.ResponseWriter, r *http.Request, _ se
 }
 
 func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request, p security.Principal) {
-	// Take a safety snapshot before overwriting current state.
-	preSnap, _ := json.Marshal(map[string]any{
-		"servers":  s.engine.Store.ListServers(),
-		"tunnels":  s.engine.Store.ListTunnels(),
-		"dns":      s.engine.Store.ListDNSRecords(),
-		"settings": s.engine.Store.GetSettings(),
-		"taken_at": time.Now().UTC(),
-	})
-	_, _ = s.engine.Backup.CreateSnapshot("global", "pre_restore", "safety snapshot before restore", preSnap)
-
-	plain, rec, err := s.engine.Backup.Restore(r.PathValue("id"))
+	targetID := r.PathValue("id")
+	// 1. Decrypt and validate target backup WITHOUT mutating active state or setting status="restored".
+	plain, rec, err := s.engine.Backup.Restore(targetID)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	var snap struct {
-		Servers  []*models.Server    `json:"servers"`
-		Tunnels  []*models.Tunnel    `json:"tunnels"`
-		DNS      []*models.DNSRecord `json:"dns"`
-		Settings *models.Settings    `json:"settings"`
-	}
+	var snap controllerBackupPayload
 	if err := json.Unmarshal(plain, &snap); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "backup payload is corrupted or not valid JSON: " + err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "backup payload is corrupted or not valid JSON: " + err.Error()})
 		return
 	}
-	for _, srv := range snap.Servers {
-		if srv != nil && srv.ID != "" {
-			_ = s.engine.Store.UpsertServer(srv)
+	if err := validateControllerBackupPayload(&snap); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "backup validation failed: " + err.Error()})
+		return
+	}
+
+	// 2. Capture and persist a mandatory pre-restore safety snapshot BEFORE any mutation.
+	prevSettings := s.engine.Store.GetSettings()
+	prevState := controllerBackupPayload{
+		SchemaVersion: backupSchemaVersion,
+		Scope:         "controller_state_snapshot",
+		Servers:       s.engine.Store.ListServers(),
+		Tunnels:       s.engine.Store.ListTunnels(),
+		DNS:           s.engine.Store.ListDNSRecords(),
+		Settings:      &prevSettings,
+		TakenAt:       time.Now().UTC(),
+	}
+	preSnap, err := json.Marshal(prevState)
+	if err != nil {
+		s.engine.RecordAudit(p.Name, string(p.Role), "backup_restore", targetID, "error", "pre-restore marshal failed", r.RemoteAddr)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "abort restore: failed to serialize pre-restore state: " + err.Error()})
+		return
+	}
+	preRec, err := s.engine.Backup.CreateSnapshot("global", "pre_restore", "mandatory safety snapshot before restore of "+targetID, preSnap)
+	if err != nil || preRec == nil || !preRec.Verified {
+		s.engine.RecordAudit(p.Name, string(p.Role), "backup_restore", targetID, "error", "pre-restore snapshot failed", r.RemoteAddr)
+		msg := "abort restore: mandatory pre-restore snapshot failed"
+		if err != nil {
+			msg += ": " + err.Error()
 		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": msg})
+		return
 	}
-	for _, t := range snap.Tunnels {
-		if t != nil && t.ID != "" {
-			_ = s.engine.Store.UpsertTunnel(t)
+
+	// 3. Apply candidate state atomically under Store.mu.Lock() with full rollback on persistence failure.
+	if err := s.engine.Store.ApplyRestoreSnapshot(snap.Servers, snap.Tunnels, snap.DNS, snap.Settings); err != nil {
+		s.engine.RecordAudit(p.Name, string(p.Role), "backup_restore", targetID, "error", "atomic apply failed (rolled back): "+err.Error(), r.RemoteAddr)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"error":              "restore failed and rolled back cleanly: " + err.Error(),
+			"pre_restore_backup": preRec.ID,
+			"rolled_back":        true,
+		})
+		return
+	}
+
+	// 4. Commit status="restored" ONLY after atomic apply & persistence succeeded; propagate MarkStatus errors.
+	updated, markErr := s.engine.Backup.MarkStatus(rec.ID, "restored")
+	if markErr != nil || updated == nil {
+		errMsg := "mark status failed"
+		if markErr != nil {
+			errMsg = markErr.Error()
 		}
+		s.engine.RecordAudit(p.Name, string(p.Role), "backup_restore", rec.ID, "error", "state applied but status persistence failed: "+errMsg, r.RemoteAddr)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"error":              "restore state applied but failed to persist backup status=restored: " + errMsg,
+			"pre_restore_backup": preRec.ID,
+			"state_applied":      true,
+		})
+		return
 	}
-	for _, d := range snap.DNS {
-		if d != nil && d.ID != "" {
-			_ = s.engine.Store.UpsertDNSRecord(d)
-		}
-	}
-	if snap.Settings != nil && snap.Settings.MonitorNormalSec > 0 {
-		_ = s.engine.Store.SaveSettings(*snap.Settings)
-	}
+	rec = updated
 	s.engine.RecordAudit(p.Name, string(p.Role), "backup_restore", rec.ID, "ok", rec.Category, r.RemoteAddr)
 	s.engine.RecordEvent(models.Event{
 		Type: "backup_restored", Severity: "warning", ServerID: rec.ServerID,
-		Message: "نسخه پشتیبان " + rec.ID + " پس از گرفتن بکاپ ایمنی بازیابی شد",
+		Message: "نسخه پشتیبان وضعیت کنترلر " + rec.ID + " پس از گرفتن بکاپ ایمنی تأییدشده بازیابی شد",
 		Actor:   p.Name,
 	})
 	s.engine.BroadcastState()
-	writeJSON(w, http.StatusOK, rec)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"backup":               rec,
+		"pre_restore_backup":   preRec.ID,
+		"restored_servers":     len(snap.Servers),
+		"restored_tunnels":     len(snap.Tunnels),
+		"restored_dns_records": len(snap.DNS),
+		"disclosure":           backupScopeDisclosure(),
+	})
 }
 
 func (s *Server) handlePruneBackups(w http.ResponseWriter, _ *http.Request, p security.Principal) {
@@ -2903,7 +3051,7 @@ func (s *Server) handleUpdateLB(w http.ResponseWriter, r *http.Request, p securi
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
 	}
-	updated := s.engine.LB.ComputeDistribution(in, s.engine.Store.ListServers())
+	updated := s.engine.LB.ComputeDistributionWithTunnels(in, s.engine.Store.ListServers(), s.engine.Store.ListTunnels())
 	_ = s.engine.Store.SaveLBConfig(updated)
 	// Dispatch real nftables flow-affinity data plane commands to managed servers
 	now := time.Now().UTC()
@@ -3093,7 +3241,18 @@ func (s *Server) handleRevokeCertificate(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	s.engine.PKI.MarkRevoked(serial)
-	s.engine.RecordAudit(p.Name, string(p.Role), "cert_revoke", serial, "ok", "added to CRL", r.RemoteAddr)
+	for _, c := range s.engine.Store.ListCertificates() {
+		if c.SerialNumber == serial && c.ServerID != "" {
+			if srv, ok := s.engine.Store.GetServer(c.ServerID); ok {
+				srv.MembershipState = models.MembershipRevoked
+				srv.Isolated = true
+				srv.NodeState = models.NodeIsolated
+				_ = s.engine.Store.UpsertServer(srv)
+			}
+			break
+		}
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "cert_revoke", serial, "ok", "added to CRL and node isolated", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked", "serial": serial})
 }
 
@@ -3104,10 +3263,6 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	certCN := r.TLS.VerifiedChains[0][0].Subject.CommonName
-	if !s.engine.Auth.ValidateNonce(r.Header.Get("X-Sentinel-Timestamp"), r.Header.Get("X-Sentinel-Nonce")) {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or replayed nonce"})
-		return
-	}
 	var in struct {
 		ServerID   string                `json:"server_id"`
 		Metrics    models.ServerMetrics  `json:"metrics"`
@@ -3125,6 +3280,14 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 	srv, ok := s.engine.Store.GetServer(in.ServerID)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown server"})
+		return
+	}
+	if srv.MembershipState == models.MembershipRevoked || srv.MembershipState == models.MembershipRemoved {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "server membership is revoked or removed"})
+		return
+	}
+	if !s.engine.Auth.ValidateNonceForAgent(certCN, r.Header.Get("X-Sentinel-Timestamp"), r.Header.Get("X-Sentinel-Nonce")) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or replayed nonce"})
 		return
 	}
 	srv.Metrics = in.Metrics
@@ -3233,9 +3396,14 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 			_ = s.engine.Store.UpsertTunnel(&t)
 		}
 	}
+	var cmds []*models.AgentCommand
+	if cur, ok := s.engine.Store.GetServer(in.ServerID); !ok ||
+		(cur.MembershipState != models.MembershipRevoked && cur.MembershipState != models.MembershipRemoved) {
+		cmds = s.engine.Store.ClaimPendingCommands(in.ServerID)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":   "ok",
-		"commands": s.engine.Store.ClaimPendingCommands(in.ServerID),
+		"commands": cmds,
 	})
 }
 
@@ -3247,7 +3415,9 @@ func (s *Server) handleListCommands(w http.ResponseWriter, _ *http.Request, _ se
 		if len(c.Params) > 0 {
 			p := make(map[string]string, len(c.Params))
 			for k, v := range c.Params {
-				if k == "token" || k == "password" || k == "secret" {
+				kl := strings.ToLower(k)
+				if strings.Contains(kl, "token") || strings.Contains(kl, "password") || strings.Contains(kl, "secret") ||
+					strings.Contains(kl, "psk") || strings.Contains(kl, "private_key") || strings.Contains(kl, "api_key") {
 					p[k] = security.MaskSecret(v)
 				} else {
 					p[k] = v
@@ -3266,10 +3436,6 @@ func (s *Server) handleAgentCommandResult(w http.ResponseWriter, r *http.Request
 		return
 	}
 	certCN := r.TLS.VerifiedChains[0][0].Subject.CommonName
-	if !s.engine.Auth.ValidateNonce(r.Header.Get("X-Sentinel-Timestamp"), r.Header.Get("X-Sentinel-Nonce")) {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or replayed nonce"})
-		return
-	}
 	var in struct {
 		ServerID  string `json:"server_id"`
 		CommandID string `json:"command_id"`
@@ -3284,6 +3450,17 @@ func (s *Server) handleAgentCommandResult(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "certificate CN does not match server_id"})
 		return
 	}
+	if srv, exists := s.engine.Store.GetServer(certCN); !exists {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown server"})
+		return
+	} else if srv.MembershipState == models.MembershipRevoked || srv.MembershipState == models.MembershipRemoved {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "server membership is revoked or removed"})
+		return
+	}
+	if !s.engine.Auth.ValidateNonceForAgent(certCN, r.Header.Get("X-Sentinel-Timestamp"), r.Header.Get("X-Sentinel-Nonce")) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or replayed nonce"})
+		return
+	}
 	cmd, ok := s.engine.Store.GetCommand(in.CommandID)
 	if !ok || cmd.ServerID != certCN {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "command not found"})
@@ -3292,13 +3469,25 @@ func (s *Server) handleAgentCommandResult(w http.ResponseWriter, r *http.Request
 	switch in.Status {
 	case "succeeded", "failed", "rolled_back", "unknown":
 	default:
-		in.Status = "unknown"
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid command result status"})
+		return
+	}
+	switch cmd.Status {
+	case "succeeded", "failed", "rolled_back":
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "command already in terminal state: " + cmd.Status})
+		return
+	case "pending":
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "command has not been dispatched yet"})
+		return
 	}
 	now := time.Now().UTC()
 	cmd.Status = in.Status
 	cmd.Result = security.RedactLog(in.Result)
 	cmd.UpdatedAt = now
-	_ = s.engine.Store.UpsertCommand(cmd)
+	if err := s.engine.Store.UpsertCommand(cmd); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to persist command result: " + err.Error()})
+		return
+	}
 
 	// Reflect real execution outcome on the associated Rahban tunnel and record self-healing experience.
 	var diag healing.ErrorDiagnosis

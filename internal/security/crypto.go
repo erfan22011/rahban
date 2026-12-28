@@ -15,11 +15,18 @@ import (
 )
 
 var (
-	secretPatterns = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)(privatekey\s*=\s*)\S+`),
-		regexp.MustCompile(`(?i)(presharedkey\s*=\s*)\S+`),
-		regexp.MustCompile(`(?i)(password\s*[:=]\s*)\S+`),
-		regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._\-]+`),
+	secretRules = []struct {
+		re   *regexp.Regexp
+		repl string
+	}{
+		{regexp.MustCompile(`(?is)(-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----).*?(-----END [A-Z0-9 ]*PRIVATE KEY-----)`), "${1}[REDACTED]${2}"},
+		{regexp.MustCompile(`(?i)(/bot)\d+:[A-Za-z0-9_-]{10,}([/\?#]|$)`), "${1}[REDACTED]${2}"},
+		{regexp.MustCompile(`(?i)("(?:token|auth_token|api_token|api_key|password|secret|psk|private_key)"\s*:\s*")[^"]*(")`), "${1}[REDACTED]${2}"},
+		{regexp.MustCompile(`(?i)(privatekey\s*=\s*)\S+`), "${1}[REDACTED]"},
+		{regexp.MustCompile(`(?i)(presharedkey\s*=\s*)\S+`), "${1}[REDACTED]"},
+		{regexp.MustCompile(`(?i)(password\s*[:=]\s*)"?[^"\s&,]+"?`), "${1}[REDACTED]"},
+		{regexp.MustCompile(`(?i)((?:access_token|api_token|api_key|auth_token|token|secret|psk)\s*[:=]\s*)"?[^"\s&,}]+"?`), "${1}[REDACTED]"},
+		{regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._\-+/=]+`), "${1}[REDACTED]"},
 	}
 )
 
@@ -107,11 +114,11 @@ func MaskSecret(secret string) string {
 	return strings.Repeat("*", 8) + s[len(s)-4:]
 }
 
-// RedactLog removes private keys, PSKs, passwords, and bearer tokens from log strings.
+// RedactLog removes private keys, PSKs, passwords, Telegram bot tokens, JSON/TOML secrets, and bearer tokens from log strings.
 func RedactLog(input string) string {
 	out := input
-	for _, re := range secretPatterns {
-		out = re.ReplaceAllString(out, "${1}[REDACTED]")
+	for _, rule := range secretRules {
+		out = rule.re.ReplaceAllString(out, rule.repl)
 	}
 	return out
 }

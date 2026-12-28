@@ -450,6 +450,7 @@ async function refreshAll() {
     renderTopology(topo);
     renderCloudflare(cfAccs, cfRecs);
     renderLB(lb, servers);
+    loadClusterAndHealing();
     renderBackups(backups);
     renderEvents(events);
     renderSettings(settings);
@@ -1599,6 +1600,71 @@ function buildBackupRowsHtml(list) {
     </tr>`).join("") || `<tr><td colspan="7" class="muted">${currentLang === "en" ? "No backups for selected filter." : "بکاپی برای فیلتر انتخاب‌شده یافت نشد."}</td></tr>`;
 }
 
+async function loadClusterAndHealing() {
+  try {
+    const [clData, healData] = await Promise.all([
+      api("/api/v1/cluster"),
+      api("/api/v1/healing/status"),
+    ]);
+    const pill = document.getElementById("cluster-meta-pill");
+    const cl = (clData && clData.cluster) || {};
+    if (pill) pill.textContent = `Leader: ${cl.leader_id || "—"} • Epoch ${cl.epoch || 0} (${cl.scope || "single_controller"})`;
+    const tb = document.getElementById("cluster-nodes-tbody");
+    if (tb) {
+      const en = currentLang === "en";
+      tb.innerHTML = ((clData && clData.nodes) || []).map((n) => {
+        const elig = n.eligibility || {};
+        const eligHtml = elig.eligible
+          ? `<span class="pill pill-ok">${en ? "Eligible" : "مجاز"}</span>`
+          : `<span class="pill pill-err" title="${esc((elig.reasons || []).join(", "))}">${en ? "Blocked" : "مسدود"}</span> <span class="muted" style="font-size:10.5px;">${esc((elig.reasons || []).join(", "))}</span>`;
+        const nsCls = n.node_state === "healthy" ? "pill-ok" : (n.node_state === "maintenance" || n.node_state === "degraded") ? "pill-warn" : "pill-err";
+        return `<tr>
+          <td><strong>${esc(n.name)}</strong> <span class="muted ltr-num">${esc(n.ip)}</span></td>
+          <td><span class="pill pill-info">${esc(n.membership_state)}</span></td>
+          <td><span class="pill ${nsCls}">${esc(n.node_state)}</span></td>
+          <td>${eligHtml}</td>
+          <td><div class="act-group">
+            <button class="btn btn-sm" type="button" data-cl-act="approve" data-cl-id="${esc(n.id)}">${en ? "Approve" : "تأیید"}</button>
+            <button class="btn btn-sm" type="button" data-cl-act="maintenance" data-cl-id="${esc(n.id)}">${n.maintenance ? (en ? "Exit Maint" : "خروج تعمیر") : (en ? "Maint" : "تعمیر")}</button>
+            <button class="btn btn-sm" type="button" data-cl-act="isolate" data-cl-id="${esc(n.id)}">${n.isolated ? (en ? "Unisolate" : "رفع ایزوله") : (en ? "Isolate" : "ایزوله")}</button>
+            <button class="btn btn-sm btn-danger" type="button" data-cl-act="revoke" data-cl-id="${esc(n.id)}">${en ? "Revoke" : "لغو"}</button>
+          </div></td>
+        </tr>`;
+      }).join("");
+    }
+    const hPill = document.getElementById("healing-enabled-pill");
+    const hBody = document.getElementById("healing-status-body");
+    if (healData) {
+      const pol = healData.policy || {};
+      const st = healData.stats || {};
+      if (hPill) {
+        hPill.textContent = pol.enabled ? (currentLang === "en" ? "Active" : "فعال") : (currentLang === "en" ? "Disabled" : "خاموش");
+        hPill.className = pol.enabled ? "pill pill-ok" : "pill pill-warn";
+      }
+      if (hBody) {
+        hBody.textContent = currentLang === "en"
+          ? `Max attempts/window: ${pol.max_attempts_per_window || 0} / ${pol.window_sec || 0}s • Backup first: ${pol.require_backup_first ? "ON" : "OFF"} • Tracked targets: ${st.tracked_targets ?? 0} • Active backoffs: ${st.active_backoffs ?? 0} • Learned patterns: ${st.learned_patterns ?? 0}`
+          : `حداکثر تلاش در پنجره: ${pol.max_attempts_per_window || 0} در ${pol.window_sec || 0} ثانیه • بکاپ اجباری قبل از ترمیم: ${pol.require_backup_first ? "روشن" : "خاموش"} • اهداف پایش‌شده: ${st.tracked_targets ?? 0} • Backoff فعال: ${st.active_backoffs ?? 0} • الگوهای آموخته‌شده: ${st.learned_patterns ?? 0}`;
+      }
+    }
+  } catch { /* ignore when not authed */ }
+}
+
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("[data-cl-act]");
+  if (!btn) return;
+  const act = btn.getAttribute("data-cl-act");
+  const id = btn.getAttribute("data-cl-id");
+  if (!act || !id) return;
+  if (act === "revoke" && !confirm(currentLang === "en" ? "Revoke node membership and isolate it from traffic?" : "عضویت این نود لغو و از ترافیک ایزوله شود؟")) return;
+  try {
+    await api(`/api/v1/cluster/nodes/${encodeURIComponent(id)}/${encodeURIComponent(act)}`, { method: "POST", body: "{}" });
+    refreshAll();
+  } catch (e) {
+    alert(e.message);
+  }
+});
+
 function renderBackups(backups) {
   const all = backups || [];
   const filtered = filterByDayBucket(all, (b) => b.created_at, bkpDayFilter);
@@ -2212,24 +2278,48 @@ async function runBootstrap(ev) {
   }
 }
 
-function connectWS() {
+let _wsConnecting = false;
+async function connectWS() {
   const tok = getToken();
-  if (!tok) return;
-  const proto = location.protocol === "https:" ? "wss://" : "ws://";
-  const ws = new WebSocket(proto + location.host + "/ws?token=" + encodeURIComponent(tok));
+  if (!tok || _wsConnecting) return;
+  _wsConnecting = true;
   const dot = document.getElementById("ws-status");
-  ws.onopen = () => {
+  try {
+    const tRes = await api("/api/v1/ws-ticket", { method: "POST" });
+    const ticket = tRes && tRes.ticket ? String(tRes.ticket) : "";
+    if (!ticket) throw new Error("missing websocket ticket");
+    const proto = location.protocol === "https:" ? "wss://" : "ws://";
+    const ws = new WebSocket(proto + location.host + "/ws?ticket=" + encodeURIComponent(ticket));
+    ws.onopen = () => {
+      _wsConnecting = false;
+      const dict = i18n[currentLang] || i18n.fa;
+      if (dot) {
+        dot.textContent = dict.wsConnected;
+        dot.style.color = "#22c55e";
+      }
+    };
+    ws.onmessage = () => refreshAll();
+    ws.onclose = () => {
+      _wsConnecting = false;
+      const dict = i18n[currentLang] || i18n.fa;
+      if (dot) {
+        dot.textContent = dict.wsDisconnected;
+        dot.style.color = "#f59e0b";
+      }
+      setTimeout(connectWS, 3000);
+    };
+    ws.onerror = () => {
+      _wsConnecting = false;
+    };
+  } catch {
+    _wsConnecting = false;
     const dict = i18n[currentLang] || i18n.fa;
-    dot.textContent = dict.wsConnected;
-    dot.style.color = "#22c55e";
-  };
-  ws.onmessage = () => refreshAll();
-  ws.onclose = () => {
-    const dict = i18n[currentLang] || i18n.fa;
-    dot.textContent = dict.wsDisconnected;
-    dot.style.color = "#f59e0b";
-    setTimeout(connectWS, 3000);
-  };
+    if (dot) {
+      dot.textContent = dict.wsDisconnected;
+      dot.style.color = "#f59e0b";
+    }
+    setTimeout(connectWS, 4000);
+  }
 }
 
 async function discoverExistingTunnels() {

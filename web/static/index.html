@@ -481,9 +481,30 @@
       </section>
 
       <section id="tab-lb" class="tab">
+        <div class="card" style="margin-bottom:14px;" id="cluster-card">
+          <div class="card-head">
+            <h3>۱. کلاستر و عضویت نودها (Single-Controller Foundation)</h3>
+            <span class="pill pill-info ltr-num" id="cluster-meta-pill">Epoch —</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>نود</th><th>عضویت</th><th>وضعیت مشترک</th><th>واجد شرایط ترافیک</th><th>عملیات</th></tr>
+              </thead>
+              <tbody id="cluster-nodes-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:14px;" id="healing-status-card">
+          <div class="card-head">
+            <h3>۲. موتور خودترمیمی (Self-Healing)</h3>
+            <span class="pill pill-ok" id="healing-enabled-pill">—</span>
+          </div>
+          <div id="healing-status-body" class="muted" style="font-size:12.5px;">در حال دریافت وضعیت موتور خودترمیمی...</div>
+        </div>
         <div class="card">
           <div class="card-head">
-            <h3>توزیع بار چندسروری (پیش‌فرض: خاموش)</h3>
+            <h3>۳. توزیع بار چندسروری (پیش‌فرض: خاموش)</h3>
             <label class="switch">
               <input type="checkbox" id="lb-enabled" />
               <span id="lb-state-label">خاموش (پیش‌فرض امن)</span>
@@ -872,6 +893,6 @@
       <div class="rahban-modal-body" id="rvm-body"></div>
     </div>
   </div>
-  <script src="app.js?v=20261228u9"></script>
+  <script src="app.js?v=20261228u11"></script>
 </body>
 </html>

@@ -11,6 +11,7 @@ import (
 
 	"sentinel/internal/backup"
 	"sentinel/internal/cloudflare"
+	"sentinel/internal/cluster"
 	"sentinel/internal/config"
 	"sentinel/internal/failover"
 	"sentinel/internal/healing"
@@ -46,12 +47,14 @@ type Engine struct {
 	Notifier *notify.Notifier
 	Provider *provider.Manager
 	TLSAuto  *tlsauto.Manager
-	XUI      *integrations.XUIManager
-	Optimize *optimize.Manager
-	Hub      *ws.Hub
+	XUI        *integrations.XUIManager
+	Optimize   *optimize.Manager
+	Hub        *ws.Hub
+	EventDedup *cluster.EventDeduplicator
 
 	notifyMu    sync.RWMutex
 	notifyCfg   notify.Config
+	notifySem   chan struct{} // Bounded concurrency for async notification delivery
 	providerMu  sync.RWMutex
 	providerCfg provider.Config
 	xuiMu              sync.RWMutex
@@ -84,24 +87,40 @@ func NewEngine(cfg config.CoreConfig) (*Engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init tlsauto: %w", err)
 	}
+	// Persist single-controller cluster identity and advance fencing epoch on Core boot.
+	cl := st.GetCluster()
+	if cl.ID == "" {
+		cl.ID = "default"
+	}
+	if cl.Name == "" {
+		cl.Name = "rahban-default"
+	}
+	cl.LeaderID = cfg.LeaderID
+	cl.Epoch++
+	cl.Scope = "single_controller"
+	cl.LeaseExpiresAt = time.Now().UTC().Add(5 * time.Minute)
+	_ = st.SaveCluster(cl)
+
 	e := &Engine{
-		Cfg:      cfg,
-		Store:    st,
-		Encrypt:  enc,
-		PKI:      pki,
-		Auth:     security.NewAuthManager(cfg.AdminToken, cfg.RateLimitPerMin, cfg.DevMode),
-		Backup:   bkp,
-		CF:       cloudflare.NewClient(enc),
-		Failover: failover.NewEngine(),
-		Healing:  healing.NewEngine(),
-		LB:       lb.NewManager(),
-		Monitor:  monitor.NewEngine(),
-		Notifier: notify.NewNotifier(enc),
-		Provider: provider.NewManager(enc),
-		TLSAuto:  tlsMgr,
-		XUI:      integrations.NewXUIManager(enc),
-		Optimize: optimize.NewManager(),
-		Hub:      ws.NewHub(),
+		Cfg:        cfg,
+		Store:      st,
+		Encrypt:    enc,
+		PKI:        pki,
+		Auth:       security.NewAuthManager(cfg.AdminToken, cfg.RateLimitPerMin, cfg.DevMode),
+		Backup:     bkp,
+		CF:         cloudflare.NewClient(enc),
+		Failover:   failover.NewEngine(),
+		Healing:    healing.NewEngine(),
+		LB:         lb.NewManager(),
+		Monitor:    monitor.NewEngine(),
+		Notifier:   notify.NewNotifier(enc),
+		Provider:   provider.NewManager(enc),
+		TLSAuto:    tlsMgr,
+		XUI:        integrations.NewXUIManager(enc),
+		Optimize:   optimize.NewManager(),
+		Hub:        ws.NewHub(),
+		EventDedup: cluster.NewEventDeduplicator(512),
+		notifySem:  make(chan struct{}, 16),
 		notifyCfg: notify.Config{
 			Enabled:           false,
 			MinSeverity:       "warning",
@@ -265,6 +284,14 @@ func (e *Engine) SendBackupStatusReport(ctx context.Context, actor string) error
 	return nil
 }
 
+// WithOpLock serializes authoritative cluster/membership mutations with EvaluateCluster
+// to prevent concurrent conflicting reconfigurations.
+func (e *Engine) WithOpLock(fn func() error) error {
+	e.opMu.Lock()
+	defer e.opMu.Unlock()
+	return fn()
+}
+
 // EvaluateCluster checks server health, classifies failures, triggers safe recovery,
 // executes hysteresis-guarded failover, and switches Cloudflare DNS when configured.
 func (e *Engine) EvaluateCluster(ctx context.Context) {
@@ -309,6 +336,27 @@ func (e *Engine) EvaluateCluster(ctx context.Context) {
 			}
 			continue
 		}
+	}
+	now := time.Now().UTC()
+	for _, s := range servers {
+		ns := cluster.SyncNodeState(s, now, cluster.DefaultMaxHeartbeatAge)
+		if ns != s.NodeState {
+			prev := s.NodeState
+			s.NodeState = ns
+			_ = e.Store.UpsertServer(s)
+			if prev != "" {
+				e.RecordEvent(models.Event{
+					Type:     models.EventNodeHealthChanged,
+					Severity: "info",
+					ServerID: s.ID,
+					Message:  fmt.Sprintf("وضعیت مشترک نود %s تغییر کرد: %s → %s", s.Name, prev, ns),
+					Actor:    "control-plane",
+				})
+			}
+		}
+		if s.Maintenance || s.Isolated || s.MembershipState == models.MembershipRemoved || s.MembershipState == models.MembershipRevoked {
+			continue
+		}
 		if s.AutoHealDisabled {
 			continue // Per-server self-healing / auto-failover explicitly disabled by admin
 		}
@@ -326,7 +374,7 @@ func (e *Engine) EvaluateCluster(ctx context.Context) {
 		}
 	}
 
-	// Self-heal failed tunnels safely (skip if source server has auto-heal disabled)
+	// Self-heal failed tunnels safely (check authoritative CanAutoHeal on source AND target nodes)
 	srvByID := make(map[string]*models.Server, len(servers))
 	for _, s := range servers {
 		srvByID[s.ID] = s
@@ -335,8 +383,15 @@ func (e *Engine) EvaluateCluster(ctx context.Context) {
 		if t.Discovered {
 			continue // Never silently modify/restart pre-existing discovered tunnels
 		}
-		if src, ok := srvByID[t.SourceServerID]; ok && src.AutoHealDisabled {
-			continue
+		if src, ok := srvByID[t.SourceServerID]; ok {
+			if can, _ := cluster.CanAutoHeal(src, now, cluster.DefaultMaxHeartbeatAge); !can {
+				continue
+			}
+		}
+		if dst, ok := srvByID[t.TargetServerID]; ok {
+			if can, _ := cluster.CanAutoHeal(dst, now, cluster.DefaultMaxHeartbeatAge); !can {
+				continue
+			}
 		}
 		if t.Status == models.TunnelDown && !t.Disabled && t.AutoHealEnabled {
 			if t.IsPrimary {
@@ -349,8 +404,8 @@ func (e *Engine) EvaluateCluster(ctx context.Context) {
 		}
 	}
 
-	// Recompute optional LB ratios (remains disabled unless explicitly enabled)
-	lbCfg := e.LB.ComputeDistribution(e.Store.GetLBConfig(), e.Store.ListServers())
+	// Recompute optional LB ratios WITH real tunnel health (remains disabled unless explicitly enabled)
+	lbCfg := e.LB.ComputeDistributionWithTunnels(e.Store.GetLBConfig(), e.Store.ListServers(), e.Store.ListTunnels())
 	_ = e.Store.SaveLBConfig(lbCfg)
 
 	// Recompute optional multi-tunnel traffic split shares (remains disabled unless explicitly enabled)
@@ -366,6 +421,17 @@ func (e *Engine) handleFailover(ctx context.Context, dec failover.Decision, fail
 
 	cat := e.Healing.ClassifyFailure(failed, nil)
 	plan := e.Healing.Plan(failed.ID, cat, failed.HasOOB, settings.Recovery)
+	if !plan.AllowedByCircuit {
+		e.RecordEvent(models.Event{
+			Type:           models.EventRecoveryFailed,
+			Severity:       "warning",
+			ServerID:       failed.ID,
+			IdempotencyKey: "circuit:" + failed.ID + ":" + time.Now().UTC().Format("200601021504"),
+			Message:        fmt.Sprintf("Failover سرور %s به‌دلیل فعال بودن Circuit Breaker متوقف شد", failed.Name),
+			Actor:          "control-plane",
+		})
+		return
+	}
 
 	// Mandatory pre-change encrypted backup before modifying failover state or DNS
 	snapshot, _ := json.Marshal(map[string]any{
@@ -557,28 +623,32 @@ func (e *Engine) pickFallbackForRecord(rec *models.DNSRecord, excludeID string, 
 			return rot
 		}
 	}
+	now := time.Now().UTC()
+	tuns := e.Store.ListTunnels()
 	for _, id := range rec.FallbackOrder {
 		if id == excludeID {
 			continue
 		}
 		if s, ok := e.Store.GetServer(id); ok && !s.AutoHealDisabled &&
-			(s.Status == models.StatusHealthy || s.Status == models.StatusStandby) && s.Metrics.ServiceHealthy {
+			cluster.EvaluateEligibility(s, tuns, now, cluster.DefaultMaxHeartbeatAge).Eligible {
 			return s
 		}
 	}
 	return defaultTarget
 }
 
-// pickRotatedServer selects any healthy Iran/Foreign candidate across the whole mesh
+// pickRotatedServer selects any healthy, eligible Iran/Foreign candidate across the whole mesh
 // when optional MeshRotationEnabled is ON, avoiding pinning recovery to a single node.
 func (e *Engine) pickRotatedServer(excludeID string) *models.Server {
+	now := time.Now().UTC()
+	tuns := e.Store.ListTunnels()
 	var best *models.Server
 	bestScore := -1e9
 	for _, s := range e.Store.ListServers() {
 		if s.ID == excludeID || s.AutoHealDisabled {
 			continue
 		}
-		if (s.Status != models.StatusHealthy && s.Status != models.StatusStandby) || !s.Metrics.ServiceHealthy {
+		if !cluster.EvaluateEligibility(s, tuns, now, cluster.DefaultMaxHeartbeatAge).Eligible {
 			continue
 		}
 		sc := (100 - s.Metrics.CPUPercent)*0.4 + (100 - s.Metrics.RAMPercent)*0.3 - s.Metrics.LatencyMs*0.3
@@ -607,6 +677,20 @@ func (e *Engine) selectBestHealthyTunnel() *models.Tunnel {
 
 func (e *Engine) promoteStandbyTunnel(failed *models.Tunnel, standby *models.Tunnel) {
 	if failed == nil || standby == nil || failed.Discovered || standby.Discovered {
+		return
+	}
+	settings := e.Store.GetSettings()
+	plan := e.Healing.Plan(failed.ID, models.FailTunnel, false, settings.Recovery)
+	if !plan.AllowedByCircuit {
+		e.RecordEvent(models.Event{
+			Type:           models.EventRecoveryFailed,
+			Severity:       "warning",
+			ServerID:       failed.SourceServerID,
+			TunnelID:       failed.ID,
+			IdempotencyKey: "promote-circuit:" + failed.ID + ":" + time.Now().UTC().Format("200601021504"),
+			Message:        "تعویض خودکار به تانل جایگزین به‌دلیل فعال‌بودن Circuit Breaker متوقف شد: " + failed.Name,
+			Actor:          "self-healing-engine",
+		})
 		return
 	}
 	snap, _ := json.Marshal(map[string]any{
@@ -831,6 +915,11 @@ func pairRecoveryCIDRs(raw string) (string, string) {
 }
 
 func (e *Engine) RecordEvent(ev models.Event) {
+	if e.EventDedup != nil && ev.IdempotencyKey != "" {
+		if !e.EventDedup.MarkAndCheck(ev.IdempotencyKey) {
+			return // Drop duplicate event safely
+		}
+	}
 	if ev.ID == "" {
 		ev.ID = security.NewID("evt")
 	}
@@ -845,12 +934,18 @@ func (e *Engine) RecordEvent(ev models.Event) {
 	e.notifyMu.RLock()
 	nc := e.notifyCfg
 	e.notifyMu.RUnlock()
-	if nc.Enabled {
-		go func(event models.Event, cfg notify.Config) {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_ = e.Notifier.SendEvent(ctx, cfg, event)
-		}(ev, nc)
+	if nc.Enabled && e.notifySem != nil {
+		select {
+		case e.notifySem <- struct{}{}:
+			go func(event models.Event, cfg notify.Config) {
+				defer func() { <-e.notifySem }()
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_ = e.Notifier.SendEvent(ctx, cfg, event)
+			}(ev, nc)
+		default:
+			// Drop notification dispatch when bounded worker semaphore is full (event is still persisted in store).
+		}
 	}
 }
 
@@ -914,7 +1009,7 @@ func (e *Engine) Summary() models.DashboardSummary {
 		CloudflareRecords: len(e.Store.ListDNSRecords()),
 		LBEnabled:         e.Store.GetLBConfig().Enabled,
 		SimulationMode:    e.Cfg.EnableSim,
-		LeaderID:          e.Cfg.LeaderID,
+		LeaderID:          e.Store.GetCluster().LeaderID,
 		MTLSActive:        e.Cfg.EnableMTLS,
 		UpdatedAt:         time.Now().UTC(),
 	}

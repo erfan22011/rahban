@@ -115,8 +115,16 @@ type Server struct {
 	Region          string         `json:"region"`
 	Location        string         `json:"location,omitempty"` // iran | foreign
 	TunnelType       TunnelType     `json:"tunnel_type,omitempty"`
-	AutoHealDisabled bool           `json:"auto_heal_disabled"`
-	AuthSecretEnc    string         `json:"-"` // AES-256-GCM encrypted; NEVER returned via API
+	AutoHealDisabled   bool                `json:"auto_heal_disabled"`
+	ClusterID          string              `json:"cluster_id,omitempty"`
+	MembershipState    NodeMembershipState `json:"membership_state,omitempty"`
+	NodeState          ClusterNodeState    `json:"node_state,omitempty"`
+	EpochSeen          uint64              `json:"epoch_seen,omitempty"`
+	Maintenance        bool                `json:"maintenance,omitempty"`
+	Isolated           bool                `json:"isolated,omitempty"`
+	LastVerifiedHealth time.Time           `json:"last_verified_health,omitempty"`
+	ActiveOperationID  string              `json:"active_operation_id,omitempty"`
+	AuthSecretEnc      string              `json:"-"` // AES-256-GCM encrypted; NEVER returned via API
 	HasSecret       bool           `json:"has_secret"`
 	Provider        string         `json:"provider,omitempty"`
 	HasOOB          bool           `json:"has_oob"`
@@ -306,19 +314,81 @@ type LBMemberState struct {
 	TrafficMbps   float64 `json:"traffic_mbps"`
 }
 
+// NodeMembershipState represents authenticated cluster membership lifecycle.
+type NodeMembershipState string
+
+const (
+	MembershipPending  NodeMembershipState = "pending"
+	MembershipJoining  NodeMembershipState = "joining"
+	MembershipApproved NodeMembershipState = "approved"
+	MembershipRevoked  NodeMembershipState = "revoked"
+	MembershipRemoved  NodeMembershipState = "removed"
+)
+
+// ClusterNodeState is the unified authoritative node state shared by Cluster, Self-Healing, and LB.
+// Unknown MUST NEVER be treated as Healthy.
+type ClusterNodeState string
+
+const (
+	NodePending     ClusterNodeState = "pending"
+	NodeJoining     ClusterNodeState = "joining"
+	NodeHealthy     ClusterNodeState = "healthy"
+	NodeDegraded    ClusterNodeState = "degraded"
+	NodeUnreachable ClusterNodeState = "unreachable"
+	NodeIsolated    ClusterNodeState = "isolated"
+	NodeRecovering  ClusterNodeState = "recovering"
+	NodeMaintenance ClusterNodeState = "maintenance"
+	NodeRemoved     ClusterNodeState = "removed"
+	NodeUnknown     ClusterNodeState = "unknown"
+)
+
+// ClusterState holds persistent single-controller cluster foundation state and fencing epoch.
+type ClusterState struct {
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	LeaderID       string    `json:"leader_id"`
+	Epoch          uint64    `json:"epoch"`
+	LeaseExpiresAt time.Time `json:"lease_expires_at"`
+	Scope          string    `json:"scope"` // "single_controller" (multi-controller consensus not in Phase 1)
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// EligibilityResult explains whether a node may receive new LB or failover traffic.
+type EligibilityResult struct {
+	Eligible bool     `json:"eligible"`
+	Reasons  []string `json:"reasons,omitempty"`
+}
+
+// Shared Phase 1 infrastructure event names.
+const (
+	EventNodeHealthChanged        = "NodeHealthChanged"
+	EventNodeDisconnected         = "NodeDisconnected"
+	EventNodeRecovered            = "NodeRecovered"
+	EventTunnelFailed             = "TunnelFailed"
+	EventTunnelRecovered          = "TunnelRecovered"
+	EventRecoveryStarted          = "RecoveryStarted"
+	EventRecoveryCompleted        = "RecoveryCompleted"
+	EventRecoveryFailed           = "RecoveryFailed"
+	EventClusterMembershipChanged = "ClusterMembershipChanged"
+	EventClusterLeaderChanged     = "ClusterLeaderChanged"
+	EventNodeEligibilityChanged   = "NodeEligibilityChanged"
+)
+
 // Event represents an operational alert, recovery, failover, DNS switch, or security event.
 type Event struct {
-	ID         string          `json:"id"`
-	Type       string          `json:"type"`
-	Severity   string          `json:"severity"` // info | warning | error | critical
-	Category   FailureCategory `json:"category,omitempty"`
-	ServerID   string          `json:"server_id,omitempty"`
-	TunnelID   string          `json:"tunnel_id,omitempty"`
-	Message    string          `json:"message"`
-	Details    string          `json:"details,omitempty"`
-	Actor      string          `json:"actor"`
-	Simulated  bool            `json:"simulated"`
-	CreatedAt  time.Time       `json:"created_at"`
+	ID             string          `json:"id"`
+	Type           string          `json:"type"`
+	Severity       string          `json:"severity"` // info | warning | error | critical
+	Category       FailureCategory `json:"category,omitempty"`
+	ServerID       string          `json:"server_id,omitempty"`
+	TunnelID       string          `json:"tunnel_id,omitempty"`
+	CorrelationID  string          `json:"correlation_id,omitempty"`
+	IdempotencyKey string          `json:"idempotency_key,omitempty"`
+	Message        string          `json:"message"`
+	Details        string          `json:"details,omitempty"`
+	Actor          string          `json:"actor"`
+	Simulated      bool            `json:"simulated"`
+	CreatedAt      time.Time       `json:"created_at"`
 }
 
 // EnrollmentToken is a short-lived one-time token for secure Agent mTLS enrollment.
