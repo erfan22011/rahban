@@ -484,6 +484,9 @@ WantedBy=multi-user.target
 		return CommandResult{OK: true, Status: "succeeded", Output: "restarted " + svc}
 
 	case "frp":
+		if err := ensureBinaryInstalled(ctx, "frp"); err != nil {
+			return CommandResult{Status: "failed", ErrText: "frp auto-install failed: " + err.Error()}
+		}
 		idRaw := p["tunnel_id"]
 		if idRaw == "" {
 			idRaw = iface
@@ -593,6 +596,11 @@ WantedBy=multi-user.target
 
 	case "sarab", "paqet":
 		bin := "/usr/local/bin/" + tType
+		if tType == "paqet" {
+			if err := ensureBinaryInstalled(ctx, "paqet"); err != nil {
+				return CommandResult{Status: "failed", ErrText: "paqet auto-install failed: " + err.Error()}
+			}
+		}
 		if _, err := os.Stat(bin); err != nil {
 			return CommandResult{Status: "failed", ErrText: fmt.Sprintf("binary_missing: %s not installed at %s (install official binary first)", tType, bin)}
 		}

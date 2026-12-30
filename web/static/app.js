@@ -959,10 +959,10 @@ const TUNNEL_CATALOG = [
   {
     id: "hashem", label: "FRP / SSH / Sarab / Paqet",
     transports: [
-      { v: "frp", label: "FRP (TLS + Auto UDP)" },
+      { v: "frp", label: "FRP (نصب خودکار + TLS + UDP)" },
       { v: "ssh", label: "SSH Forward (Bagher)" },
-      { v: "sarab", label: "Sarab (نیاز به باینری)" },
-      { v: "paqet", label: "Paqet (نیاز به باینری)" },
+      { v: "sarab", label: "Sarab (باینری خارجی)" },
+      { v: "paqet", label: "Paqet (نصب خودکار)" },
     ],
   },
   {
