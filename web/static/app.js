@@ -925,6 +925,12 @@ function renderMonitoring(tunnels) {
 const TUNNEL_CATALOG = [
   { id: "auto", label: "خودکار", transports: [{ v: "auto", label: "انتخاب خودکار بهترین مسیر" }] },
   {
+    id: "stealth", label: "Rahban-Stealth (دوحالته خودکار)",
+    transports: [
+      { v: "rahban_stealth", label: "Rahban-Stealth (Direct + Reverse Auto • IPv4/IPv6 • AES-256-GCM)" },
+    ],
+  },
+  {
     id: "backhaul", label: "Backhaul",
     transports: [
       { v: "backhaul_tcpmux", label: "TCPMux" },

@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="UTF-8" />
@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Rahban" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
-  <title>Rahban (راهبان) | پلتفرم هوشمند مدیریت زیرساخت و خودترمیمی</title>
+  <title>Rahban (Ø±Ø§Ù‡Ø¨Ø§Ù†) | Ù¾Ù„ØªÙØ±Ù… Ù‡ÙˆØ´Ù…Ù†Ø¯ Ù…Ø¯ÛŒØ±ÛŒØª Ø²ÛŒØ±Ø³Ø§Ø®Øª Ùˆ Ø®ÙˆØ¯ØªØ±Ù…ÛŒÙ…ÛŒ</title>
   <link rel="stylesheet" href="styles.css?v=20261231v24" />
 </head>
 <body>
@@ -20,8 +20,8 @@
       <div class="login-brand">
         <div class="login-logo">R</div>
         <div>
-          <h2 id="login-title">ورود امن به راهبان</h2>
-          <span class="login-sub">Rahban 2.2 · کنترل‌پلن هوشمند و خودترمیم</span>
+          <h2 id="login-title">ÙˆØ±ÙˆØ¯ Ø§Ù…Ù† Ø¨Ù‡ Ø±Ø§Ù‡Ø¨Ø§Ù†</h2>
+          <span class="login-sub">Rahban 2.2 Â· Ú©Ù†ØªØ±Ù„â€ŒÙ¾Ù„Ù† Ù‡ÙˆØ´Ù…Ù†Ø¯ Ùˆ Ø®ÙˆØ¯ØªØ±Ù…ÛŒÙ…</span>
         </div>
       </div>
       <div class="login-badges">
@@ -29,19 +29,19 @@
         <span class="pill pill-info">mTLS Agents</span>
         <span class="pill pill-warn">AES-256-GCM</span>
       </div>
-      <p class="login-desc" id="login-desc">برای دسترسی به داشبورد، توکن مدیریتی ذخیره‌شده در <code>data/.admin.token</code> یا <code>SENTINEL_ADMIN_TOKEN</code> را وارد کنید.</p>
+      <p class="login-desc" id="login-desc">Ø¨Ø±Ø§ÛŒ Ø¯Ø³ØªØ±Ø³ÛŒ Ø¨Ù‡ Ø¯Ø§Ø´Ø¨ÙˆØ±Ø¯ØŒ ØªÙˆÚ©Ù† Ù…Ø¯ÛŒØ±ÛŒØªÛŒ Ø°Ø®ÛŒØ±Ù‡â€ŒØ´Ø¯Ù‡ Ø¯Ø± <code>data/.admin.token</code> ÛŒØ§ <code>SENTINEL_ADMIN_TOKEN</code> Ø±Ø§ ÙˆØ§Ø±Ø¯ Ú©Ù†ÛŒØ¯.</p>
       <div class="login-input-wrap">
         <input id="login-token" type="password" placeholder="Admin Bearer Token" autocomplete="current-password" required />
-        <button type="button" id="login-eye-btn" class="login-eye" title="نمایش/مخفی کردن توکن" aria-label="Toggle token visibility">
+        <button type="button" id="login-eye-btn" class="login-eye" title="Ù†Ù…Ø§ÛŒØ´/Ù…Ø®ÙÛŒ Ú©Ø±Ø¯Ù† ØªÙˆÚ©Ù†" aria-label="Toggle token visibility">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
       </div>
       <div id="login-error" class="login-error hidden"></div>
       <button class="btn btn-primary login-submit" type="submit" id="login-submit">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        <span>ورود رمزنگاری‌شده</span>
+        <span>ÙˆØ±ÙˆØ¯ Ø±Ù…Ø²Ù†Ú¯Ø§Ø±ÛŒâ€ŒØ´Ø¯Ù‡</span>
       </button>
-      <div class="login-foot">ارتباط کاملاً رمزنگاری‌شده · تانل‌های خارجی سرور بدون دستکاری حفظ می‌شوند</div>
+      <div class="login-foot">Ø§Ø±ØªØ¨Ø§Ø· Ú©Ø§Ù…Ù„Ø§Ù‹ Ø±Ù…Ø²Ù†Ú¯Ø§Ø±ÛŒâ€ŒØ´Ø¯Ù‡ Â· ØªØ§Ù†Ù„â€ŒÙ‡Ø§ÛŒ Ø®Ø§Ø±Ø¬ÛŒ Ø³Ø±ÙˆØ± Ø¨Ø¯ÙˆÙ† Ø¯Ø³ØªÚ©Ø§Ø±ÛŒ Ø­ÙØ¸ Ù…ÛŒâ€ŒØ´ÙˆÙ†Ø¯</div>
     </form>
   </div>
   <div class="layout">
@@ -50,31 +50,31 @@
         <div class="brand-logo">R</div>
         <div>
           <h1>Rahban</h1>
-          <span class="subtitle">راهبان — زیرساخت هوشمند و خودترمیم</span>
+          <span class="subtitle">Ø±Ø§Ù‡Ø¨Ø§Ù† â€” Ø²ÛŒØ±Ø³Ø§Ø®Øª Ù‡ÙˆØ´Ù…Ù†Ø¯ Ùˆ Ø®ÙˆØ¯ØªØ±Ù…ÛŒÙ…</span>
         </div>
       </div>
       <nav id="nav">
-        <button data-tab="overview" class="active"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg><span class="nav-label">نمای کلی</span></button>
-        <button data-tab="monitoring"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span class="nav-label">مانیتورینگ</span></button>
-        <button data-tab="servers"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg><span class="nav-label">سرورها</span></button>
-        <button data-tab="tunnels"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span class="nav-label">تانل‌ها</span></button>
-        <button data-tab="topology"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span class="nav-label">توپولوژی شبکه</span></button>
+        <button data-tab="overview" class="active"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg><span class="nav-label">Ù†Ù…Ø§ÛŒ Ú©Ù„ÛŒ</span></button>
+        <button data-tab="monitoring"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span class="nav-label">Ù…Ø§Ù†ÛŒØªÙˆØ±ÛŒÙ†Ú¯</span></button>
+        <button data-tab="servers"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg><span class="nav-label">Ø³Ø±ÙˆØ±Ù‡Ø§</span></button>
+        <button data-tab="tunnels"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span class="nav-label">ØªØ§Ù†Ù„â€ŒÙ‡Ø§</span></button>
+        <button data-tab="topology"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span class="nav-label">ØªÙˆÙ¾ÙˆÙ„ÙˆÚ˜ÛŒ Ø´Ø¨Ú©Ù‡</span></button>
         <button data-tab="cloudflare"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg><span class="nav-label">DNS (CF / Arvan)</span></button>
-        <button data-tab="lb"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="3" x2="12" y2="21"/><polyline points="5 8 12 3 19 8"/><path d="M3 16l4-8 4 8a4 4 0 0 1-8 0z"/><path d="M13 16l4-8 4 8a4 4 0 0 1-8 0z"/></svg><span class="nav-label">توزیع بار (Load Balancing)</span></button>
-        <button data-tab="backups"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span class="nav-label">پشتیبان‌گیری و بازیابی</span></button>
-        <button data-tab="events"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span class="nav-label">مرکز رویدادها</span></button>
-        <button data-tab="settings"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="nav-label">تنظیمات</span></button>
+        <button data-tab="lb"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="3" x2="12" y2="21"/><polyline points="5 8 12 3 19 8"/><path d="M3 16l4-8 4 8a4 4 0 0 1-8 0z"/><path d="M13 16l4-8 4 8a4 4 0 0 1-8 0z"/></svg><span class="nav-label">ØªÙˆØ²ÛŒØ¹ Ø¨Ø§Ø± (Load Balancing)</span></button>
+        <button data-tab="backups"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span class="nav-label">Ù¾Ø´ØªÛŒØ¨Ø§Ù†â€ŒÚ¯ÛŒØ±ÛŒ Ùˆ Ø¨Ø§Ø²ÛŒØ§Ø¨ÛŒ</span></button>
+        <button data-tab="events"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span class="nav-label">Ù…Ø±Ú©Ø² Ø±ÙˆÛŒØ¯Ø§Ø¯Ù‡Ø§</span></button>
+        <button data-tab="settings"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="nav-label">ØªÙ†Ø¸ÛŒÙ…Ø§Øª</span></button>
       </nav>
       <div class="sidebar-footer">
         <div class="quick-toggles">
-          <button class="btn" id="btn-theme-toggle" type="button">روشن</button>
+          <button class="btn" id="btn-theme-toggle" type="button">Ø±ÙˆØ´Ù†</button>
           <button class="btn" id="btn-lang-toggle" type="button">EN</button>
-          <button class="btn" id="btn-tz-toggle" type="button" title="Timezone">تهران</button>
-          <button class="btn" id="btn-cal-toggle" type="button" title="Calendar">شمسی</button>
+          <button class="btn" id="btn-tz-toggle" type="button" title="Timezone">ØªÙ‡Ø±Ø§Ù†</button>
+          <button class="btn" id="btn-cal-toggle" type="button" title="Calendar">Ø´Ù…Ø³ÛŒ</button>
         </div>
         <div class="sidebar-status-row">
           <div id="sim-badge" class="pill pill-ok" style="font-size:10px;padding:2px 8px;">Live</div>
-          <div id="ws-status" class="ws-dot">در حال اتصال...</div>
+          <div id="ws-status" class="ws-dot">Ø¯Ø± Ø­Ø§Ù„ Ø§ØªØµØ§Ù„...</div>
         </div>
       </div>
     </aside>
@@ -82,12 +82,12 @@
     <main class="content">
       <header class="topbar">
         <div>
-          <h2 id="page-title">نمای کلی سیستم</h2>
-          <p class="muted" id="page-subtitle">پایش لحظه‌ای سرورها، تانل‌های چندگانه و وضعیت خودترمیمی</p>
+          <h2 id="page-title">Ù†Ù…Ø§ÛŒ Ú©Ù„ÛŒ Ø³ÛŒØ³ØªÙ…</h2>
+          <p class="muted" id="page-subtitle">Ù¾Ø§ÛŒØ´ Ù„Ø­Ø¸Ù‡â€ŒØ§ÛŒ Ø³Ø±ÙˆØ±Ù‡Ø§ØŒ ØªØ§Ù†Ù„â€ŒÙ‡Ø§ÛŒ Ú†Ù†Ø¯Ú¯Ø§Ù†Ù‡ Ùˆ ÙˆØ¶Ø¹ÛŒØª Ø®ÙˆØ¯ØªØ±Ù…ÛŒÙ…ÛŒ</p>
         </div>
         <div class="topbar-actions">
-          <button class="btn" id="btn-refresh">به‌روزرسانی</button>
-          <button class="btn btn-primary" id="btn-backup-now">بکاپ فوری</button>
+          <button class="btn" id="btn-refresh">Ø¨Ù‡â€ŒØ±ÙˆØ²Ø±Ø³Ø§Ù†ÛŒ</button>
+          <button class="btn btn-primary" id="btn-backup-now">Ø¨Ú©Ø§Ù¾ ÙÙˆØ±ÛŒ</button>
         </div>
       </header>
 
@@ -95,18 +95,18 @@
         <div class="grid-4" id="kpi-cards"></div>
         <div class="card">
           <div class="card-head">
-            <h3 id="latency-card-title">روند لحظه‌ای میانگین Latency (ms)</h3>
+            <h3 id="latency-card-title">Ø±ÙˆÙ†Ø¯ Ù„Ø­Ø¸Ù‡â€ŒØ§ÛŒ Ù…ÛŒØ§Ù†Ú¯ÛŒÙ† Latency (ms)</h3>
             <span class="pill pill-info ltr-num" id="latency-latest">0.0 ms</span>
           </div>
           <svg id="latency-sparkline" viewBox="0 0 420 150" dir="ltr" class="sparkline-svg" style="height:150px;"></svg>
         </div>
         <div class="grid-2">
           <div class="card">
-            <h3 id="ov-servers-title">وضعیت سرورها</h3>
+            <h3 id="ov-servers-title">ÙˆØ¶Ø¹ÛŒØª Ø³Ø±ÙˆØ±Ù‡Ø§</h3>
             <div id="overview-servers"></div>
           </div>
           <div class="card">
-            <h3 id="ov-events-title">آخرین رویدادها</h3>
+            <h3 id="ov-events-title">Ø¢Ø®Ø±ÛŒÙ† Ø±ÙˆÛŒØ¯Ø§Ø¯Ù‡Ø§</h3>
             <div id="overview-events"></div>
           </div>
         </div>
@@ -117,24 +117,24 @@
           <div class="card-head">
             <div style="display:flex;align-items:center;gap:10px;">
               <span class="pulse-dot"></span>
-              <h3 id="mon-title" style="margin:0;">مانیتورینگ زنده تانل‌ها</h3>
+              <h3 id="mon-title" style="margin:0;">Ù…Ø§Ù†ÛŒØªÙˆØ±ÛŒÙ†Ú¯ Ø²Ù†Ø¯Ù‡ ØªØ§Ù†Ù„â€ŒÙ‡Ø§</h3>
             </div>
-            <button class="btn btn-primary" id="btn-run-benchmark" type="button">اجرای تست تانل‌های راهبان</button>
+            <button class="btn btn-primary" id="btn-run-benchmark" type="button">Ø§Ø¬Ø±Ø§ÛŒ ØªØ³Øª ØªØ§Ù†Ù„â€ŒÙ‡Ø§ÛŒ Ø±Ø§Ù‡Ø¨Ø§Ù†</button>
           </div>
-          <p class="muted" id="mon-summary" style="margin-bottom:14px;">پایش لحظه‌ای کیفیت، ترافیک عبوری و زمان قطعی/وصلی تانل‌های مدیریت‌شده توسط راهبان.</p>
+          <p class="muted" id="mon-summary" style="margin-bottom:14px;">Ù¾Ø§ÛŒØ´ Ù„Ø­Ø¸Ù‡â€ŒØ§ÛŒ Ú©ÛŒÙÛŒØªØŒ ØªØ±Ø§ÙÛŒÚ© Ø¹Ø¨ÙˆØ±ÛŒ Ùˆ Ø²Ù…Ø§Ù† Ù‚Ø·Ø¹ÛŒ/ÙˆØµÙ„ÛŒ ØªØ§Ù†Ù„â€ŒÙ‡Ø§ÛŒ Ù…Ø¯ÛŒØ±ÛŒØªâ€ŒØ´Ø¯Ù‡ ØªÙˆØ³Ø· Ø±Ø§Ù‡Ø¨Ø§Ù†.</p>
           <div class="gauge-grid" id="mon-gauges"></div>
           <div class="grid-2">
             <div>
               <div class="muted" style="margin-bottom:6px;font-weight:600;display:flex;align-items:center;gap:6px;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-                <span>ترافیک زنده (Mbps)</span>
+                <span>ØªØ±Ø§ÙÛŒÚ© Ø²Ù†Ø¯Ù‡ (Mbps)</span>
               </div>
               <svg id="mon-thr-svg" viewBox="0 0 420 150" dir="ltr" class="sparkline-svg" style="height:150px;"></svg>
             </div>
             <div>
               <div class="muted" style="margin-bottom:6px;font-weight:600;display:flex;align-items:center;gap:6px;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                <span>تأخیر زنده (ms)</span>
+                <span>ØªØ£Ø®ÛŒØ± Ø²Ù†Ø¯Ù‡ (ms)</span>
               </div>
               <svg id="mon-lat-svg" viewBox="0 0 420 150" dir="ltr" class="sparkline-svg" style="height:150px;"></svg>
             </div>
@@ -142,14 +142,14 @@
           <div class="mon-tl-grid" id="mon-status-timeline">
             <div class="mon-tl-box">
               <div class="mon-tl-title">
-                <span>وضعیت و تاریخچه قطعی / وصلی سرورها</span>
+                <span>ÙˆØ¶Ø¹ÛŒØª Ùˆ ØªØ§Ø±ÛŒØ®Ú†Ù‡ Ù‚Ø·Ø¹ÛŒ / ÙˆØµÙ„ÛŒ Ø³Ø±ÙˆØ±Ù‡Ø§</span>
                 <span class="pill pill-info" id="mon-tl-srv-count">0</span>
               </div>
               <div id="mon-tl-servers"></div>
             </div>
             <div class="mon-tl-box">
               <div class="mon-tl-title">
-                <span>وضعیت و تاریخچه قطعی / وصلی تانل‌های راهبان</span>
+                <span>ÙˆØ¶Ø¹ÛŒØª Ùˆ ØªØ§Ø±ÛŒØ®Ú†Ù‡ Ù‚Ø·Ø¹ÛŒ / ÙˆØµÙ„ÛŒ ØªØ§Ù†Ù„â€ŒÙ‡Ø§ÛŒ Ø±Ø§Ù‡Ø¨Ø§Ù†</span>
                 <span class="pill pill-info" id="mon-tl-tun-count">0</span>
               </div>
               <div id="mon-tl-tunnels"></div>
@@ -161,33 +161,33 @@
       <section id="tab-servers" class="tab">
         <div class="card">
           <div class="card-head">
-            <h3>مدیریت سرورها</h3>
-            <button class="btn btn-primary" id="btn-toggle-add-server">+ افزودن سرور</button>
+            <h3>Ù…Ø¯ÛŒØ±ÛŒØª Ø³Ø±ÙˆØ±Ù‡Ø§</h3>
+            <button class="btn btn-primary" id="btn-toggle-add-server">+ Ø§ÙØ²ÙˆØ¯Ù† Ø³Ø±ÙˆØ±</button>
           </div>
           <form id="add-server-form" class="stack-form hidden" style="margin-bottom:16px;padding:14px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
             <input type="hidden" name="edit_id" id="srv-edit-id" />
             <div class="grid-3">
-              <div class="field-group"><label>نام سرور</label><input name="name" id="srv-name" placeholder="IR-Node-02" required /></div>
-              <div class="field-group"><label>آدرس IP</label><input name="ip" id="srv-ip" placeholder="198.51.100.10" required /></div>
-              <div class="field-group"><label>پورت SSH</label><input name="ssh_port" id="srv-port" type="number" value="22" min="1" max="65535" /></div>
-              <div class="field-group"><label>نام کاربری SSH</label><input name="ssh_user" id="srv-user" placeholder="root" value="root" required /></div>
-              <div class="field-group"><label>موقعیت سرور</label>
+              <div class="field-group"><label>Ù†Ø§Ù… Ø³Ø±ÙˆØ±</label><input name="name" id="srv-name" placeholder="IR-Node-02" required /></div>
+              <div class="field-group"><label>Ø¢Ø¯Ø±Ø³ IP</label><input name="ip" id="srv-ip" placeholder="198.51.100.10" required /></div>
+              <div class="field-group"><label>Ù¾ÙˆØ±Øª SSH</label><input name="ssh_port" id="srv-port" type="number" value="22" min="1" max="65535" /></div>
+              <div class="field-group"><label>Ù†Ø§Ù… Ú©Ø§Ø±Ø¨Ø±ÛŒ SSH</label><input name="ssh_user" id="srv-user" placeholder="root" value="root" required /></div>
+              <div class="field-group"><label>Ù…ÙˆÙ‚Ø¹ÛŒØª Ø³Ø±ÙˆØ±</label>
                 <select name="location" id="srv-location">
-                  <option value="iran">ایران (Iran)</option>
-                  <option value="foreign">خارج (Foreign)</option>
+                  <option value="iran">Ø§ÛŒØ±Ø§Ù† (Iran)</option>
+                  <option value="foreign">Ø®Ø§Ø±Ø¬ (Foreign)</option>
                 </select>
               </div>
-              <div class="field-group"><label>نقش سرور</label>
+              <div class="field-group"><label>Ù†Ù‚Ø´ Ø³Ø±ÙˆØ±</label>
                 <select name="role" id="srv-role">
-                  <option value="primary">اصلی — ورودی ترافیک کاربران</option>
-                  <option value="standby">پشتیبان — جایگزین خودکار</option>
-                  <option value="transit">واسط / خارج — مسیر عبور ترافیک</option>
-                  <option value="edge">لبه شبکه — توزیع‌کننده</option>
+                  <option value="primary">Ø§ØµÙ„ÛŒ â€” ÙˆØ±ÙˆØ¯ÛŒ ØªØ±Ø§ÙÛŒÚ© Ú©Ø§Ø±Ø¨Ø±Ø§Ù†</option>
+                  <option value="standby">Ù¾Ø´ØªÛŒØ¨Ø§Ù† â€” Ø¬Ø§ÛŒÚ¯Ø²ÛŒÙ† Ø®ÙˆØ¯Ú©Ø§Ø±</option>
+                  <option value="transit">ÙˆØ§Ø³Ø· / Ø®Ø§Ø±Ø¬ â€” Ù…Ø³ÛŒØ± Ø¹Ø¨ÙˆØ± ØªØ±Ø§ÙÛŒÚ©</option>
+                  <option value="edge">Ù„Ø¨Ù‡ Ø´Ø¨Ú©Ù‡ â€” ØªÙˆØ²ÛŒØ¹â€ŒÚ©Ù†Ù†Ø¯Ù‡</option>
                 </select>
               </div>
-              <div class="field-group"><label>تانل پیش‌فرض</label>
+              <div class="field-group"><label>ØªØ§Ù†Ù„ Ù¾ÛŒØ´â€ŒÙØ±Ø¶</label>
                 <select name="tunnel_type" id="srv-tunnel-type">
-                  <option value="auto">خودکار (بهترین تانل)</option>
+                  <option value="auto">Ø®ÙˆØ¯Ú©Ø§Ø± (Ø¨Ù‡ØªØ±ÛŒÙ† ØªØ§Ù†Ù„)</option>
                   <option value="xray_rev">Xray-Rev</option>
                   <option value="backhaul_rev">Backhaul-Rev</option>
                   <option value="backhaul_tcpmux">Backhaul TCPMux</option>
@@ -216,20 +216,20 @@
               </div>
             </div>
             <div class="field-group">
-              <label>رمز / SSH Secret (رمزنگاری AES-256-GCM — اختیاری)</label>
-              <input name="auth_secret" id="srv-secret" type="password" placeholder="در صورت خالی بودن تغییر نمی‌کند" />
+              <label>Ø±Ù…Ø² / SSH Secret (Ø±Ù…Ø²Ù†Ú¯Ø§Ø±ÛŒ AES-256-GCM â€” Ø§Ø®ØªÛŒØ§Ø±ÛŒ)</label>
+              <input name="auth_secret" id="srv-secret" type="password" placeholder="Ø¯Ø± ØµÙˆØ±Øª Ø®Ø§Ù„ÛŒ Ø¨ÙˆØ¯Ù† ØªØºÛŒÛŒØ± Ù†Ù…ÛŒâ€ŒÚ©Ù†Ø¯" />
             </div>
-            <label class="checkbox-row"><input type="checkbox" name="auto_heal" id="srv-auto-heal" checked /> سیستم خودترمیمی و Failover برای این سرور فعال باشد</label>
+            <label class="checkbox-row"><input type="checkbox" name="auto_heal" id="srv-auto-heal" checked /> Ø³ÛŒØ³ØªÙ… Ø®ÙˆØ¯ØªØ±Ù…ÛŒÙ…ÛŒ Ùˆ Failover Ø¨Ø±Ø§ÛŒ Ø§ÛŒÙ† Ø³Ø±ÙˆØ± ÙØ¹Ø§Ù„ Ø¨Ø§Ø´Ø¯</label>
             <div class="form-row" style="margin-bottom:0;">
-              <button class="btn btn-primary" type="submit" id="srv-submit-btn">ثبت سرور</button>
-              <button class="btn" type="button" id="srv-cancel-btn">انصراف</button>
+              <button class="btn btn-primary" type="submit" id="srv-submit-btn">Ø«Ø¨Øª Ø³Ø±ÙˆØ±</button>
+              <button class="btn" type="button" id="srv-cancel-btn">Ø§Ù†ØµØ±Ø§Ù</button>
             </div>
           </form>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>نام</th><th>IP</th><th>نقش</th><th>وضعیت</th><th>خودترمیمی</th><th>CPU / RAM</th><th>Latency / Loss</th><th>عملیات</th>
+                  <th>Ù†Ø§Ù…</th><th>IP</th><th>Ù†Ù‚Ø´</th><th>ÙˆØ¶Ø¹ÛŒØª</th><th>Ø®ÙˆØ¯ØªØ±Ù…ÛŒÙ…ÛŒ</th><th>CPU / RAM</th><th>Latency / Loss</th><th>Ø¹Ù…Ù„ÛŒØ§Øª</th>
                 </tr>
               </thead>
               <tbody id="servers-tbody"></tbody>
@@ -240,10 +240,10 @@
 
       <section id="tab-tunnels" class="tab">
         <div class="subtabs" data-subtab-group="tunnels">
-          <button class="subtab active" type="button" data-subtab="tun-active">تانل‌های فعال</button>
-          <button class="subtab" type="button" data-subtab="tun-split">تفکیک و چرخش</button>
-          <button class="subtab" type="button" data-subtab="tun-audit">ممیزی ترافیک</button>
-          <button class="subtab" type="button" data-subtab="tun-opt">BBR و 3X-UI</button>
+          <button class="subtab active" type="button" data-subtab="tun-active">ØªØ§Ù†Ù„â€ŒÙ‡Ø§ÛŒ ÙØ¹Ø§Ù„</button>
+          <button class="subtab" type="button" data-subtab="tun-split">ØªÙÚ©ÛŒÚ© Ùˆ Ú†Ø±Ø®Ø´</button>
+          <button class="subtab" type="button" data-subtab="tun-audit">Ù…Ù…ÛŒØ²ÛŒ ØªØ±Ø§ÙÛŒÚ©</button>
+          <button class="subtab" type="button" data-subtab="tun-opt">BBR Ùˆ 3X-UI</button>
         </div>
         <div class="subpanel active" id="sub-tun-active">
         <div class="card hero-card" id="best-tunnel-card">
@@ -252,33 +252,33 @@
               <div class="kpi-icon ok">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
               </div>
-              <h3 style="margin:0;">پیشنهاد بهترین مسیر فعلی</h3>
+              <h3 style="margin:0;">Ù¾ÛŒØ´Ù†Ù‡Ø§Ø¯ Ø¨Ù‡ØªØ±ÛŒÙ† Ù…Ø³ÛŒØ± ÙØ¹Ù„ÛŒ</h3>
             </div>
-            <span class="pill pill-ok ltr-num" id="best-tunnel-score">—</span>
+            <span class="pill pill-ok ltr-num" id="best-tunnel-score">â€”</span>
           </div>
-          <p class="muted" id="best-tunnel-text" style="font-size:13px;">در حال تحلیل تانل‌ها...</p>
+          <p class="muted" id="best-tunnel-text" style="font-size:13px;">Ø¯Ø± Ø­Ø§Ù„ ØªØ­Ù„ÛŒÙ„ ØªØ§Ù†Ù„â€ŒÙ‡Ø§...</p>
         </div>
         <div class="card" style="background:transparent;border:none;padding:0;box-shadow:none;">
           <div class="tun-toolbar">
             <div>
               <h3 style="margin:0;display:flex;align-items:center;gap:8px;">
-                <span>تانل‌های فعال و مدیریت مسیر</span>
+                <span>ØªØ§Ù†Ù„â€ŒÙ‡Ø§ÛŒ ÙØ¹Ø§Ù„ Ùˆ Ù…Ø¯ÛŒØ±ÛŒØª Ù…Ø³ÛŒØ±</span>
                 <span class="pill pill-info" id="tunnel-count-pill">0</span>
               </h3>
-              <p class="muted" id="discover-tunnels-msg" style="margin:3px 0 0;font-size:12px;">مدیریت مدرن تانل‌ها، نمایش پورت‌ها و تست واقعی بین سرورها در یک نگاه.</p>
+              <p class="muted" id="discover-tunnels-msg" style="margin:3px 0 0;font-size:12px;">Ù…Ø¯ÛŒØ±ÛŒØª Ù…Ø¯Ø±Ù† ØªØ§Ù†Ù„â€ŒÙ‡Ø§ØŒ Ù†Ù…Ø§ÛŒØ´ Ù¾ÙˆØ±Øªâ€ŒÙ‡Ø§ Ùˆ ØªØ³Øª ÙˆØ§Ù‚Ø¹ÛŒ Ø¨ÛŒÙ† Ø³Ø±ÙˆØ±Ù‡Ø§ Ø¯Ø± ÛŒÚ© Ù†Ú¯Ø§Ù‡.</p>
             </div>
             <div class="tun-toolbar-actions">
-              <label class="checkbox-row" style="margin:0;font-size:12px;padding:5px 10px;border-radius:10px;background:var(--surface);border:1px solid var(--border);" title="اگر خاموش باشد تانل‌های قبلی/غیرراهبان شناسایی و نمایش داده نمی‌شوند">
+              <label class="checkbox-row" style="margin:0;font-size:12px;padding:5px 10px;border-radius:10px;background:var(--surface);border:1px solid var(--border);" title="Ø§Ú¯Ø± Ø®Ø§Ù…ÙˆØ´ Ø¨Ø§Ø´Ø¯ ØªØ§Ù†Ù„â€ŒÙ‡Ø§ÛŒ Ù‚Ø¨Ù„ÛŒ/ØºÛŒØ±Ø±Ø§Ù‡Ø¨Ø§Ù† Ø´Ù†Ø§Ø³Ø§ÛŒÛŒ Ùˆ Ù†Ù…Ø§ÛŒØ´ Ø¯Ø§Ø¯Ù‡ Ù†Ù…ÛŒâ€ŒØ´ÙˆÙ†Ø¯">
                 <input type="checkbox" id="toggle-discover-ext" />
-                <span>تانل‌های قبلی</span>
+                <span>ØªØ§Ù†Ù„â€ŒÙ‡Ø§ÛŒ Ù‚Ø¨Ù„ÛŒ</span>
               </label>
-              <button class="btn btn-sm" id="btn-discover-tunnels" type="button">اسکن</button>
-              <button class="btn btn-sm" id="btn-cluster-sync-all" type="button" title="همگام‌سازی فقط تانل‌های مدیریت‌شده راهبان (بدون دست‌زدن به تانل‌های قبلی)">همگام‌سازی همه</button>
+              <button class="btn btn-sm" id="btn-discover-tunnels" type="button">Ø§Ø³Ú©Ù†</button>
+              <button class="btn btn-sm" id="btn-cluster-sync-all" type="button" title="Ù‡Ù…Ú¯Ø§Ù…â€ŒØ³Ø§Ø²ÛŒ ÙÙ‚Ø· ØªØ§Ù†Ù„â€ŒÙ‡Ø§ÛŒ Ù…Ø¯ÛŒØ±ÛŒØªâ€ŒØ´Ø¯Ù‡ Ø±Ø§Ù‡Ø¨Ø§Ù† (Ø¨Ø¯ÙˆÙ† Ø¯Ø³Øªâ€ŒØ²Ø¯Ù† Ø¨Ù‡ ØªØ§Ù†Ù„â€ŒÙ‡Ø§ÛŒ Ù‚Ø¨Ù„ÛŒ)">Ù‡Ù…Ú¯Ø§Ù…â€ŒØ³Ø§Ø²ÛŒ Ù‡Ù…Ù‡</button>
               <button class="btn btn-sm" id="btn-open-commands-modal" type="button" style="display:inline-flex;align-items:center;gap:6px;">
-                <span>دستورات ایجنت</span>
+                <span>Ø¯Ø³ØªÙˆØ±Ø§Øª Ø§ÛŒØ¬Ù†Øª</span>
                 <span class="pill pill-info" id="commands-count-pill">0</span>
               </button>
-              <button class="btn btn-sm btn-primary" id="btn-open-tunnel-wizard" type="button">+ افزودن / تست تانل</button>
+              <button class="btn btn-sm btn-primary" id="btn-open-tunnel-wizard" type="button">+ Ø§ÙØ²ÙˆØ¯Ù† / ØªØ³Øª ØªØ§Ù†Ù„</button>
             </div>
           </div>
           <div id="tunnels-grid" class="tunnels-grid"></div>
@@ -291,31 +291,31 @@
               <div class="kpi-icon ok">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.5 8.5L15.5 15.5M18 6h-5a3 3 0 0 0-3 3v9"/></svg>
               </div>
-              <h3 style="margin:0;">تفکیک ارسال بین چند تانل (پیش‌فرض: خاموش)</h3>
+              <h3 style="margin:0;">ØªÙÚ©ÛŒÚ© Ø§Ø±Ø³Ø§Ù„ Ø¨ÛŒÙ† Ú†Ù†Ø¯ ØªØ§Ù†Ù„ (Ù¾ÛŒØ´â€ŒÙØ±Ø¶: Ø®Ø§Ù…ÙˆØ´)</h3>
             </div>
             <span class="pill pill-info" id="split-status-pill">OFF</span>
           </div>
-          <p class="muted" style="margin-bottom:10px;font-size:12px;">با روشن‌کردن این بخش، کاربران و جریان‌ها با Affinity پایدار بین تانل‌های مختلف تفکیک می‌شوند و در صورت قطعی یک تانل، سهم آن خودکار به تانل‌های سالم منتقل می‌شود.</p>
+          <p class="muted" style="margin-bottom:10px;font-size:12px;">Ø¨Ø§ Ø±ÙˆØ´Ù†â€ŒÚ©Ø±Ø¯Ù† Ø§ÛŒÙ† Ø¨Ø®Ø´ØŒ Ú©Ø§Ø±Ø¨Ø±Ø§Ù† Ùˆ Ø¬Ø±ÛŒØ§Ù†â€ŒÙ‡Ø§ Ø¨Ø§ Affinity Ù¾Ø§ÛŒØ¯Ø§Ø± Ø¨ÛŒÙ† ØªØ§Ù†Ù„â€ŒÙ‡Ø§ÛŒ Ù…Ø®ØªÙ„Ù ØªÙÚ©ÛŒÚ© Ù…ÛŒâ€ŒØ´ÙˆÙ†Ø¯ Ùˆ Ø¯Ø± ØµÙˆØ±Øª Ù‚Ø·Ø¹ÛŒ ÛŒÚ© ØªØ§Ù†Ù„ØŒ Ø³Ù‡Ù… Ø¢Ù† Ø®ÙˆØ¯Ú©Ø§Ø± Ø¨Ù‡ ØªØ§Ù†Ù„â€ŒÙ‡Ø§ÛŒ Ø³Ø§Ù„Ù… Ù…Ù†ØªÙ‚Ù„ Ù…ÛŒâ€ŒØ´ÙˆØ¯.</p>
           <div class="form-row" style="gap:14px;flex-wrap:wrap;margin-bottom:10px;">
-            <label class="checkbox-row"><input type="checkbox" id="split-enabled" /> فعال‌سازی تفکیک ارسال</label>
-            <label class="checkbox-row"><input type="checkbox" id="split-auto-exclude" checked /> حذف خودکار تانل قطع‌شده</label>
+            <label class="checkbox-row"><input type="checkbox" id="split-enabled" /> ÙØ¹Ø§Ù„â€ŒØ³Ø§Ø²ÛŒ ØªÙÚ©ÛŒÚ© Ø§Ø±Ø³Ø§Ù„</label>
+            <label class="checkbox-row"><input type="checkbox" id="split-auto-exclude" checked /> Ø­Ø°Ù Ø®ÙˆØ¯Ú©Ø§Ø± ØªØ§Ù†Ù„ Ù‚Ø·Ø¹â€ŒØ´Ø¯Ù‡</label>
             <select id="split-affinity" style="min-width:170px;">
-              <option value="flow_hash">ثبات نشست (Flow Hash)</option>
-              <option value="subnet">بر اساس ساب‌نت (Subnet)</option>
-              <option value="group">بر اساس گروه کاربر (Group)</option>
+              <option value="flow_hash">Ø«Ø¨Ø§Øª Ù†Ø´Ø³Øª (Flow Hash)</option>
+              <option value="subnet">Ø¨Ø± Ø§Ø³Ø§Ø³ Ø³Ø§Ø¨â€ŒÙ†Øª (Subnet)</option>
+              <option value="group">Ø¨Ø± Ø§Ø³Ø§Ø³ Ú¯Ø±ÙˆÙ‡ Ú©Ø§Ø±Ø¨Ø± (Group)</option>
             </select>
-            <button class="btn btn-primary btn-sm" id="btn-split-save" type="button">ذخیره تنظیمات تفکیک</button>
+            <button class="btn btn-primary btn-sm" id="btn-split-save" type="button">Ø°Ø®ÛŒØ±Ù‡ ØªÙ†Ø¸ÛŒÙ…Ø§Øª ØªÙÚ©ÛŒÚ©</button>
           </div>
           <form id="split-rule-form" class="form-row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-            <input name="name" placeholder="نام قانون (مثلاً Group-A)" style="flex:1;min-width:130px;" required />
-            <input name="match" placeholder="Match (مثلاً all یا 10.0.0.0/24)" value="all" style="flex:1;min-width:130px;" />
+            <input name="name" placeholder="Ù†Ø§Ù… Ù‚Ø§Ù†ÙˆÙ† (Ù…Ø«Ù„Ø§Ù‹ Group-A)" style="flex:1;min-width:130px;" required />
+            <input name="match" placeholder="Match (Ù…Ø«Ù„Ø§Ù‹ all ÛŒØ§ 10.0.0.0/24)" value="all" style="flex:1;min-width:130px;" />
             <select name="tunnel_id" id="split-rule-tunnel" style="flex:1;min-width:160px;" required></select>
             <input name="weight" type="number" min="1" max="100" value="50" style="width:80px;" />
-            <button class="btn btn-sm" type="submit">افزودن قانون</button>
+            <button class="btn btn-sm" type="submit">Ø§ÙØ²ÙˆØ¯Ù† Ù‚Ø§Ù†ÙˆÙ†</button>
           </form>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>قانون</th><th>Match</th><th>تانل</th><th>وزن</th><th>سهم واقعی</th><th>عملیات</th></tr></thead>
+              <thead><tr><th>Ù‚Ø§Ù†ÙˆÙ†</th><th>Match</th><th>ØªØ§Ù†Ù„</th><th>ÙˆØ²Ù†</th><th>Ø³Ù‡Ù… ÙˆØ§Ù‚Ø¹ÛŒ</th><th>Ø¹Ù…Ù„ÛŒØ§Øª</th></tr></thead>
               <tbody id="split-rules-tbody"></tbody>
             </table>
           </div>
@@ -323,29 +323,29 @@
         </div>
         <div class="subpanel" id="sub-tun-audit">
           <div class="grid-4" id="ta-kpis" style="margin-bottom:14px;">
-            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-real">کل ترافیک واقعی</div><div class="kpi-val ltr-num" id="ta-total-real">0 GB</div></div>
-            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-raw">کل ترافیک تانل</div><div class="kpi-val ltr-num" id="ta-total-raw">0 GB</div></div>
-            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-ovh">سربار / هدررفت</div><div class="kpi-val ltr-num" id="ta-total-ovh">0 GB (0%)</div></div>
-            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-anom">هشدار ضریب دیتاسنتر</div><div class="kpi-val ltr-num" id="ta-anomalies">0</div></div>
+            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-real">Ú©Ù„ ØªØ±Ø§ÙÛŒÚ© ÙˆØ§Ù‚Ø¹ÛŒ</div><div class="kpi-val ltr-num" id="ta-total-real">0 GB</div></div>
+            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-raw">Ú©Ù„ ØªØ±Ø§ÙÛŒÚ© ØªØ§Ù†Ù„</div><div class="kpi-val ltr-num" id="ta-total-raw">0 GB</div></div>
+            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-ovh">Ø³Ø±Ø¨Ø§Ø± / Ù‡Ø¯Ø±Ø±ÙØª</div><div class="kpi-val ltr-num" id="ta-total-ovh">0 GB (0%)</div></div>
+            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-anom">Ù‡Ø´Ø¯Ø§Ø± Ø¶Ø±ÛŒØ¨ Ø¯ÛŒØªØ§Ø³Ù†ØªØ±</div><div class="kpi-val ltr-num" id="ta-anomalies">0</div></div>
           </div>
           <div class="card" id="traffic-audit-card">
             <div class="card-head">
-              <h3 style="margin:0;">ممیزی مصرف ترافیک واقعی، سربار تانل و ضریب دیتاسنتر</h3>
+              <h3 style="margin:0;">Ù…Ù…ÛŒØ²ÛŒ Ù…ØµØ±Ù ØªØ±Ø§ÙÛŒÚ© ÙˆØ§Ù‚Ø¹ÛŒØŒ Ø³Ø±Ø¨Ø§Ø± ØªØ§Ù†Ù„ Ùˆ Ø¶Ø±ÛŒØ¨ Ø¯ÛŒØªØ§Ø³Ù†ØªØ±</h3>
             </div>
             <form id="traffic-audit-form" class="form-row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px;">
               <select name="server_id" id="ta-server-select" style="min-width:165px;" required></select>
               <select name="tunnel_id" id="ta-tunnel-select" style="min-width:165px;">
-                <option value="">همه / سطح سرور</option>
+                <option value="">Ù‡Ù…Ù‡ / Ø³Ø·Ø­ Ø³Ø±ÙˆØ±</option>
               </select>
               <input name="real_payload_gb" type="number" step="0.01" min="0" placeholder="Real Payload (GB)" style="width:135px;" required />
               <input name="tunnel_raw_gb" type="number" step="0.01" min="0" placeholder="Tunnel Raw (GB)" style="width:135px;" required />
               <input name="datacenter_billed_gb" type="number" step="0.01" min="0" placeholder="DC Billed (GB)" style="width:135px;" />
               <input name="notes" placeholder="Notes (optional)" style="flex:1;min-width:110px;" />
-              <button class="btn btn-primary btn-sm" type="submit" id="ta-submit-btn">ثبت و محاسبه</button>
+              <button class="btn btn-primary btn-sm" type="submit" id="ta-submit-btn">Ø«Ø¨Øª Ùˆ Ù…Ø­Ø§Ø³Ø¨Ù‡</button>
             </form>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>سرور / تانل</th><th>Real (GB)</th><th>Tunnel Raw (GB)</th><th>Overhead</th><th>DC Billed (GB)</th><th>ضریب</th><th>درصد ضریب</th><th>وضعیت</th></tr></thead>
+                <thead><tr><th>Ø³Ø±ÙˆØ± / ØªØ§Ù†Ù„</th><th>Real (GB)</th><th>Tunnel Raw (GB)</th><th>Overhead</th><th>DC Billed (GB)</th><th>Ø¶Ø±ÛŒØ¨</th><th>Ø¯Ø±ØµØ¯ Ø¶Ø±ÛŒØ¨</th><th>ÙˆØ¶Ø¹ÛŒØª</th></tr></thead>
                 <tbody id="ta-tbody"></tbody>
               </table>
             </div>
@@ -358,20 +358,20 @@
               <div class="kpi-icon ok">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
               </div>
-              <h3 style="margin:0;">بهینه‌سازی امن پکت‌ها و BBR هسته لینوکس</h3>
+              <h3 style="margin:0;">Ø¨Ù‡ÛŒÙ†Ù‡â€ŒØ³Ø§Ø²ÛŒ Ø§Ù…Ù† Ù¾Ú©Øªâ€ŒÙ‡Ø§ Ùˆ BBR Ù‡Ø³ØªÙ‡ Ù„ÛŒÙ†ÙˆÚ©Ø³</h3>
             </div>
-            <span class="pill pill-info" id="opt-cc-pill">—</span>
+            <span class="pill pill-info" id="opt-cc-pill">â€”</span>
           </div>
-          <p class="muted" id="opt-status-text" style="margin-bottom:12px;font-size:12px;">بررسی وضعیت فعلی BBR، صف qdisc و بافرهای TCP/UDP (قابل بازگردانی کامل).</p>
+          <p class="muted" id="opt-status-text" style="margin-bottom:12px;font-size:12px;">Ø¨Ø±Ø±Ø³ÛŒ ÙˆØ¶Ø¹ÛŒØª ÙØ¹Ù„ÛŒ BBRØŒ ØµÙ qdisc Ùˆ Ø¨Ø§ÙØ±Ù‡Ø§ÛŒ TCP/UDP (Ù‚Ø§Ø¨Ù„ Ø¨Ø§Ø²Ú¯Ø±Ø¯Ø§Ù†ÛŒ Ú©Ø§Ù…Ù„).</p>
           <div class="form-row" style="gap:10px;flex-wrap:wrap;margin-bottom:10px;">
             <select id="opt-profile" style="min-width:210px;">
-              <option value="balanced">متعادل (BBR + fq — پیشنهادی)</option>
-              <option value="low_latency_gaming">پینگ پایین / گیمینگ (BBR + fq_codel)</option>
-              <option value="high_throughput">پهنای باند بالا (BBR + 32MB Buffer)</option>
+              <option value="balanced">Ù…ØªØ¹Ø§Ø¯Ù„ (BBR + fq â€” Ù¾ÛŒØ´Ù†Ù‡Ø§Ø¯ÛŒ)</option>
+              <option value="low_latency_gaming">Ù¾ÛŒÙ†Ú¯ Ù¾Ø§ÛŒÛŒÙ† / Ú¯ÛŒÙ…ÛŒÙ†Ú¯ (BBR + fq_codel)</option>
+              <option value="high_throughput">Ù¾Ù‡Ù†Ø§ÛŒ Ø¨Ø§Ù†Ø¯ Ø¨Ø§Ù„Ø§ (BBR + 32MB Buffer)</option>
             </select>
-            <button class="btn btn-sm" id="btn-opt-inspect" type="button">بررسی وضعیت زنده</button>
-            <button class="btn btn-primary btn-sm" id="btn-opt-apply" type="button">اعمال بهینه‌سازی</button>
-            <button class="btn btn-sm" id="btn-opt-rollback" type="button">بازگردانی پیش‌فرض</button>
+            <button class="btn btn-sm" id="btn-opt-inspect" type="button">Ø¨Ø±Ø±Ø³ÛŒ ÙˆØ¶Ø¹ÛŒØª Ø²Ù†Ø¯Ù‡</button>
+            <button class="btn btn-primary btn-sm" id="btn-opt-apply" type="button">Ø§Ø¹Ù…Ø§Ù„ Ø¨Ù‡ÛŒÙ†Ù‡â€ŒØ³Ø§Ø²ÛŒ</button>
+            <button class="btn btn-sm" id="btn-opt-rollback" type="button">Ø¨Ø§Ø²Ú¯Ø±Ø¯Ø§Ù†ÛŒ Ù¾ÛŒØ´â€ŒÙØ±Ø¶</button>
           </div>
           <pre id="opt-output" class="muted" dir="ltr" style="display:none;background:rgba(15,23,42,0.55);padding:10px 12px;border-radius:10px;font-size:11px;overflow:auto;max-height:180px;"></pre>
         </div>
@@ -381,28 +381,28 @@
               <div class="kpi-icon indigo">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 9h6v6H9z"/></svg>
               </div>
-              <h3 style="margin:0;">پایش اختیاری 3X-UI / Xray (پیش‌فرض: خاموش)</h3>
+              <h3 style="margin:0;">Ù¾Ø§ÛŒØ´ Ø§Ø®ØªÛŒØ§Ø±ÛŒ 3X-UI / Xray (Ù¾ÛŒØ´â€ŒÙØ±Ø¶: Ø®Ø§Ù…ÙˆØ´)</h3>
             </div>
-            <button class="btn btn-sm" id="btn-detect-xui" type="button">شناسایی خودکار</button>
+            <button class="btn btn-sm" id="btn-detect-xui" type="button">Ø´Ù†Ø§Ø³Ø§ÛŒÛŒ Ø®ÙˆØ¯Ú©Ø§Ø±</button>
           </div>
-          <p class="muted" id="xui-detect-msg" style="margin-bottom:12px;">فقط در صورت فعال‌سازی، آمار آپلود/دانلود اینباندها نمایش داده می‌شود.</p>
+          <p class="muted" id="xui-detect-msg" style="margin-bottom:12px;">ÙÙ‚Ø· Ø¯Ø± ØµÙˆØ±Øª ÙØ¹Ø§Ù„â€ŒØ³Ø§Ø²ÛŒØŒ Ø¢Ù…Ø§Ø± Ø¢Ù¾Ù„ÙˆØ¯/Ø¯Ø§Ù†Ù„ÙˆØ¯ Ø§ÛŒÙ†Ø¨Ø§Ù†Ø¯Ù‡Ø§ Ù†Ù…Ø§ÛŒØ´ Ø¯Ø§Ø¯Ù‡ Ù…ÛŒâ€ŒØ´ÙˆØ¯.</p>
           <form id="xui-form" class="stack-form">
             <div class="grid-3">
-              <div class="field-group"><label>آدرس پنل 3X-UI</label><input name="base_url" placeholder="https://panel-ip:port/path" /></div>
-              <div class="field-group"><label>نام کاربری</label><input name="username" placeholder="admin" /></div>
-              <div class="field-group"><label>رمز عبور</label><input name="password" type="password" placeholder="••••••••" /></div>
+              <div class="field-group"><label>Ø¢Ø¯Ø±Ø³ Ù¾Ù†Ù„ 3X-UI</label><input name="base_url" placeholder="https://panel-ip:port/path" /></div>
+              <div class="field-group"><label>Ù†Ø§Ù… Ú©Ø§Ø±Ø¨Ø±ÛŒ</label><input name="username" placeholder="admin" /></div>
+              <div class="field-group"><label>Ø±Ù…Ø² Ø¹Ø¨ÙˆØ±</label><input name="password" type="password" placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢" /></div>
             </div>
             <div class="form-row" style="margin-top:4px;margin-bottom:0;justify-content:space-between;">
               <div style="display:flex;gap:16px;flex-wrap:wrap;">
-                <label class="checkbox-row"><input type="checkbox" name="enabled" /> فعال‌سازی پایش</label>
-                <label class="checkbox-row"><input type="checkbox" name="dry_run" checked /> حالت Dry-Run</label>
+                <label class="checkbox-row"><input type="checkbox" name="enabled" /> ÙØ¹Ø§Ù„â€ŒØ³Ø§Ø²ÛŒ Ù¾Ø§ÛŒØ´</label>
+                <label class="checkbox-row"><input type="checkbox" name="dry_run" checked /> Ø­Ø§Ù„Øª Dry-Run</label>
               </div>
-              <button class="btn btn-primary btn-sm" type="submit">ذخیره و نمایش اینباندها</button>
+              <button class="btn btn-primary btn-sm" type="submit">Ø°Ø®ÛŒØ±Ù‡ Ùˆ Ù†Ù…Ø§ÛŒØ´ Ø§ÛŒÙ†Ø¨Ø§Ù†Ø¯Ù‡Ø§</button>
             </div>
           </form>
           <div class="table-wrap" style="margin-top:12px;">
             <table>
-              <thead><tr><th>اینباند</th><th>پروتکل</th><th>پورت</th><th>آپلود</th><th>دانلود</th></tr></thead>
+              <thead><tr><th>Ø§ÛŒÙ†Ø¨Ø§Ù†Ø¯</th><th>Ù¾Ø±ÙˆØªÚ©Ù„</th><th>Ù¾ÙˆØ±Øª</th><th>Ø¢Ù¾Ù„ÙˆØ¯</th><th>Ø¯Ø§Ù†Ù„ÙˆØ¯</th></tr></thead>
               <tbody id="xui-tbody"></tbody>
             </table>
           </div>
@@ -413,8 +413,8 @@
       <section id="tab-topology" class="tab">
         <div class="card">
           <div class="card-head">
-            <h3>گراف پویای توپولوژی شبکه</h3>
-            <span class="muted">سبز: اصلی سالم | بنفش: همزمان | نارنجی خط‌چین: پشتیبان | قرمز: قطع | نقاط متحرک: بسته‌های آپلود/دانلود</span>
+            <h3>Ú¯Ø±Ø§Ù Ù¾ÙˆÛŒØ§ÛŒ ØªÙˆÙ¾ÙˆÙ„ÙˆÚ˜ÛŒ Ø´Ø¨Ú©Ù‡</h3>
+            <span class="muted">Ø³Ø¨Ø²: Ø§ØµÙ„ÛŒ Ø³Ø§Ù„Ù… | Ø¨Ù†ÙØ´: Ù‡Ù…Ø²Ù…Ø§Ù† | Ù†Ø§Ø±Ù†Ø¬ÛŒ Ø®Ø·â€ŒÚ†ÛŒÙ†: Ù¾Ø´ØªÛŒØ¨Ø§Ù† | Ù‚Ø±Ù…Ø²: Ù‚Ø·Ø¹ | Ù†Ù‚Ø§Ø· Ù…ØªØ­Ø±Ú©: Ø¨Ø³ØªÙ‡â€ŒÙ‡Ø§ÛŒ Ø¢Ù¾Ù„ÙˆØ¯/Ø¯Ø§Ù†Ù„ÙˆØ¯</span>
           </div>
           <svg id="topology-svg" viewBox="0 0 820 390" dir="ltr" class="topology-canvas"></svg>
           <div id="topology-legend" class="muted" style="margin-top:8px"></div>
@@ -427,27 +427,27 @@
             <div class="card-head">
               <div style="display:flex;align-items:center;gap:8px;">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
-                <h3 style="margin:0;">حساب‌های DNS (Cloudflare & ArvanCloud)</h3>
+                <h3 style="margin:0;">Ø­Ø³Ø§Ø¨â€ŒÙ‡Ø§ÛŒ DNS (Cloudflare & ArvanCloud)</h3>
               </div>
               <span class="pill pill-info" style="font-size:10px;">AES-256-GCM</span>
             </div>
             <div id="cf-accounts"></div>
             <form id="cf-account-form" class="stack-form" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
               <div class="field-group">
-                <label>سرویس‌دهنده DNS</label>
+                <label>Ø³Ø±ÙˆÛŒØ³â€ŒØ¯Ù‡Ù†Ø¯Ù‡ DNS</label>
                 <select name="provider" id="cf-acc-provider">
-                  <option value="cloudflare">Cloudflare DNS — همراه رله رمزنگاری‌شده mTLS</option>
-                  <option value="arvancloud">ArvanCloud DNS — ادامه Failover در قطعی بین‌الملل</option>
+                  <option value="cloudflare">Cloudflare DNS â€” Ù‡Ù…Ø±Ø§Ù‡ Ø±Ù„Ù‡ Ø±Ù…Ø²Ù†Ú¯Ø§Ø±ÛŒâ€ŒØ´Ø¯Ù‡ mTLS</option>
+                  <option value="arvancloud">ArvanCloud DNS â€” Ø§Ø¯Ø§Ù…Ù‡ Failover Ø¯Ø± Ù‚Ø·Ø¹ÛŒ Ø¨ÛŒÙ†â€ŒØ§Ù„Ù…Ù„Ù„</option>
                 </select>
-                <span class="dns-hint" id="cf-provider-hint">در صورت قطع دسترسی مستقیم به Cloudflare، درخواست به‌صورت رمزنگاری‌شده از ایجنت متصل ارسال می‌شود.</span>
+                <span class="dns-hint" id="cf-provider-hint">Ø¯Ø± ØµÙˆØ±Øª Ù‚Ø·Ø¹ Ø¯Ø³ØªØ±Ø³ÛŒ Ù…Ø³ØªÙ‚ÛŒÙ… Ø¨Ù‡ CloudflareØŒ Ø¯Ø±Ø®ÙˆØ§Ø³Øª Ø¨Ù‡â€ŒØµÙˆØ±Øª Ø±Ù…Ø²Ù†Ú¯Ø§Ø±ÛŒâ€ŒØ´Ø¯Ù‡ Ø§Ø² Ø§ÛŒØ¬Ù†Øª Ù…ØªØµÙ„ Ø§Ø±Ø³Ø§Ù„ Ù…ÛŒâ€ŒØ´ÙˆØ¯.</span>
               </div>
               <div class="grid-2" style="gap:10px;">
                 <div class="field-group">
-                  <label>نام حساب</label>
-                  <input name="name" placeholder="مثلاً Main Zone" required />
+                  <label>Ù†Ø§Ù… Ø­Ø³Ø§Ø¨</label>
+                  <input name="name" placeholder="Ù…Ø«Ù„Ø§Ù‹ Main Zone" required />
                 </div>
                 <div class="field-group">
-                  <label>دامنه</label>
+                  <label>Ø¯Ø§Ù…Ù†Ù‡</label>
                   <input name="domain" placeholder="example.com" required />
                 </div>
               </div>
@@ -456,20 +456,20 @@
                 <input name="zone_id" id="cf-zone-input" placeholder="Cloudflare Zone ID" />
               </div>
               <div class="field-group">
-                <label id="cf-token-label">API Token (محدود به Zone:DNS:Edit)</label>
-                <input name="api_token" id="cf-token-input" type="password" placeholder="توکن به‌صورت رمزنگاری‌شده ذخیره می‌شود" required />
+                <label id="cf-token-label">API Token (Ù…Ø­Ø¯ÙˆØ¯ Ø¨Ù‡ Zone:DNS:Edit)</label>
+                <input name="api_token" id="cf-token-input" type="password" placeholder="ØªÙˆÚ©Ù† Ø¨Ù‡â€ŒØµÙˆØ±Øª Ø±Ù…Ø²Ù†Ú¯Ø§Ø±ÛŒâ€ŒØ´Ø¯Ù‡ Ø°Ø®ÛŒØ±Ù‡ Ù…ÛŒâ€ŒØ´ÙˆØ¯" required />
               </div>
               <div class="dns-checks-box">
-                <label class="checkbox-row"><input type="checkbox" name="dry_run" checked /> حالت Dry-Run / آزمایشی (بدون تغییر واقعی روی DNS)</label>
+                <label class="checkbox-row"><input type="checkbox" name="dry_run" checked /> Ø­Ø§Ù„Øª Dry-Run / Ø¢Ø²Ù…Ø§ÛŒØ´ÛŒ (Ø¨Ø¯ÙˆÙ† ØªØºÛŒÛŒØ± ÙˆØ§Ù‚Ø¹ÛŒ Ø±ÙˆÛŒ DNS)</label>
               </div>
-              <button class="btn btn-primary" type="submit">افزودن حساب DNS</button>
+              <button class="btn btn-primary" type="submit">Ø§ÙØ²ÙˆØ¯Ù† Ø­Ø³Ø§Ø¨ DNS</button>
             </form>
           </div>
           <div class="card dns-card">
             <div class="card-head">
               <div style="display:flex;align-items:center;gap:8px;">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-                <h3 style="margin:0;">رکوردهای ساب‌دامنه و تعویض خودکار</h3>
+                <h3 style="margin:0;">Ø±Ú©ÙˆØ±Ø¯Ù‡Ø§ÛŒ Ø³Ø§Ø¨â€ŒØ¯Ø§Ù…Ù†Ù‡ Ùˆ ØªØ¹ÙˆÛŒØ¶ Ø®ÙˆØ¯Ú©Ø§Ø±</h3>
               </div>
               <span class="pill pill-ok" style="font-size:10px;">10m Grace</span>
             </div>
@@ -477,11 +477,11 @@
             <form id="cf-record-form" class="stack-form" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
               <div class="grid-2" style="gap:10px;">
                 <div class="field-group">
-                  <label>حساب متصل</label>
+                  <label>Ø­Ø³Ø§Ø¨ Ù…ØªØµÙ„</label>
                   <select name="account_id" id="cf-rec-account" required></select>
                 </div>
                 <div class="field-group">
-                  <label>نوع رکورد</label>
+                  <label>Ù†ÙˆØ¹ Ø±Ú©ÙˆØ±Ø¯</label>
                   <select name="type">
                     <option value="A">A (IPv4)</option>
                     <option value="AAAA">AAAA (IPv6)</option>
@@ -489,36 +489,36 @@
                   </select>
                 </div>
                 <div class="field-group">
-                  <label>ساب‌دامنه</label>
+                  <label>Ø³Ø§Ø¨â€ŒØ¯Ø§Ù…Ù†Ù‡</label>
                   <input name="name" placeholder="edge.example.com" required />
                 </div>
                 <div class="field-group">
-                  <label>آدرس IP / هدف</label>
+                  <label>Ø¢Ø¯Ø±Ø³ IP / Ù‡Ø¯Ù</label>
                   <input name="content" placeholder="198.51.100.10" required />
                 </div>
                 <div class="field-group">
-                  <label>سرور اصلی (Primary)</label>
+                  <label>Ø³Ø±ÙˆØ± Ø§ØµÙ„ÛŒ (Primary)</label>
                   <select name="primary_server_id" id="cf-rec-primary"></select>
                 </div>
                 <div class="field-group">
-                  <label>سرور جایگزین (Fallback)</label>
+                  <label>Ø³Ø±ÙˆØ± Ø¬Ø§ÛŒÚ¯Ø²ÛŒÙ† (Fallback)</label>
                   <select name="fallback_server_id" id="cf-rec-fallback"></select>
                 </div>
               </div>
               <div class="grid-2" style="gap:10px;align-items:end;">
                 <div class="field-group">
-                  <label>وزن Failover (۱ تا ۱۰۰)</label>
+                  <label>ÙˆØ²Ù† Failover (Û± ØªØ§ Û±Û°Û°)</label>
                   <input name="weight" type="number" min="1" max="100" value="100" />
                 </div>
                 <div class="dns-checks-box" style="padding:8px 10px;">
-                  <label class="checkbox-row"><input type="checkbox" name="proxied" /> ابر پروکسی (CF Proxy / Arvan Cloud)</label>
+                  <label class="checkbox-row"><input type="checkbox" name="proxied" /> Ø§Ø¨Ø± Ù¾Ø±ÙˆÚ©Ø³ÛŒ (CF Proxy / Arvan Cloud)</label>
                 </div>
               </div>
               <div class="dns-checks-box dns-checks-row">
-                <label class="checkbox-row"><input type="checkbox" name="auto_failover" checked /> تعویض خودکار هنگام Failover</label>
-                <label class="checkbox-row"><input type="checkbox" name="auto_failback" checked /> بازگشت خودکار پس از ترمیم</label>
+                <label class="checkbox-row"><input type="checkbox" name="auto_failover" checked /> ØªØ¹ÙˆÛŒØ¶ Ø®ÙˆØ¯Ú©Ø§Ø± Ù‡Ù†Ú¯Ø§Ù… Failover</label>
+                <label class="checkbox-row"><input type="checkbox" name="auto_failback" checked /> Ø¨Ø§Ø²Ú¯Ø´Øª Ø®ÙˆØ¯Ú©Ø§Ø± Ù¾Ø³ Ø§Ø² ØªØ±Ù…ÛŒÙ…</label>
               </div>
-              <button class="btn btn-primary" type="submit">ثبت رکورد DNS</button>
+              <button class="btn btn-primary" type="submit">Ø«Ø¨Øª Ø±Ú©ÙˆØ±Ø¯ DNS</button>
             </form>
           </div>
         </div>
@@ -527,13 +527,13 @@
       <section id="tab-lb" class="tab">
         <div class="card" style="margin-bottom:14px;" id="cluster-card">
           <div class="card-head">
-            <h3>۱. کلاستر و عضویت نودها (Single-Controller Foundation)</h3>
-            <span class="pill pill-info ltr-num" id="cluster-meta-pill">Epoch —</span>
+            <h3>Û±. Ú©Ù„Ø§Ø³ØªØ± Ùˆ Ø¹Ø¶ÙˆÛŒØª Ù†ÙˆØ¯Ù‡Ø§ (Single-Controller Foundation)</h3>
+            <span class="pill pill-info ltr-num" id="cluster-meta-pill">Epoch â€”</span>
           </div>
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>نود</th><th>عضویت</th><th>وضعیت مشترک</th><th>واجد شرایط ترافیک</th><th>عملیات</th></tr>
+                <tr><th>Ù†ÙˆØ¯</th><th>Ø¹Ø¶ÙˆÛŒØª</th><th>ÙˆØ¶Ø¹ÛŒØª Ù…Ø´ØªØ±Ú©</th><th>ÙˆØ§Ø¬Ø¯ Ø´Ø±Ø§ÛŒØ· ØªØ±Ø§ÙÛŒÚ©</th><th>Ø¹Ù…Ù„ÛŒØ§Øª</th></tr>
               </thead>
               <tbody id="cluster-nodes-tbody"></tbody>
             </table>
@@ -541,26 +541,26 @@
         </div>
         <div class="card" style="margin-bottom:14px;" id="healing-status-card">
           <div class="card-head">
-            <h3>۲. موتور خودترمیمی (Self-Healing)</h3>
-            <span class="pill pill-ok" id="healing-enabled-pill">—</span>
+            <h3>Û². Ù…ÙˆØªÙˆØ± Ø®ÙˆØ¯ØªØ±Ù…ÛŒÙ…ÛŒ (Self-Healing)</h3>
+            <span class="pill pill-ok" id="healing-enabled-pill">â€”</span>
           </div>
-          <div id="healing-status-body" class="muted" style="font-size:12.5px;">در حال دریافت وضعیت موتور خودترمیمی...</div>
+          <div id="healing-status-body" class="muted" style="font-size:12.5px;">Ø¯Ø± Ø­Ø§Ù„ Ø¯Ø±ÛŒØ§ÙØª ÙˆØ¶Ø¹ÛŒØª Ù…ÙˆØªÙˆØ± Ø®ÙˆØ¯ØªØ±Ù…ÛŒÙ…ÛŒ...</div>
         </div>
         <div class="card">
           <div class="card-head">
-            <h3>۳. توزیع بار چندسروری (پیش‌فرض: خاموش)</h3>
+            <h3>Û³. ØªÙˆØ²ÛŒØ¹ Ø¨Ø§Ø± Ú†Ù†Ø¯Ø³Ø±ÙˆØ±ÛŒ (Ù¾ÛŒØ´â€ŒÙØ±Ø¶: Ø®Ø§Ù…ÙˆØ´)</h3>
             <label class="switch">
               <input type="checkbox" id="lb-enabled" />
-              <span id="lb-state-label">خاموش (پیش‌فرض امن)</span>
+              <span id="lb-state-label">Ø®Ø§Ù…ÙˆØ´ (Ù¾ÛŒØ´â€ŒÙØ±Ø¶ Ø§Ù…Ù†)</span>
             </label>
           </div>
           <div class="form-row">
-            <label>استراتژی توزیع:
+            <label>Ø§Ø³ØªØ±Ø§ØªÚ˜ÛŒ ØªÙˆØ²ÛŒØ¹:
               <select id="lb-strategy">
-                <option value="weighted">وزنی (Weighted)</option>
-                <option value="capacity">ظرفیت‌محور (Capacity)</option>
-                <option value="connection">اتصال‌محور (Connection)</option>
-                <option value="health">سلامت‌محور (Health-Aware)</option>
+                <option value="weighted">ÙˆØ²Ù†ÛŒ (Weighted)</option>
+                <option value="capacity">Ø¸Ø±ÙÛŒØªâ€ŒÙ…Ø­ÙˆØ± (Capacity)</option>
+                <option value="connection">Ø§ØªØµØ§Ù„â€ŒÙ…Ø­ÙˆØ± (Connection)</option>
+                <option value="health">Ø³Ù„Ø§Ù…Øªâ€ŒÙ…Ø­ÙˆØ± (Health-Aware)</option>
               </select>
             </label>
             <label class="checkbox-row">
@@ -570,7 +570,7 @@
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>سرور</th><th>فعال</th><th>وزن</th><th>سهم ترافیک</th><th>امتیاز سلامت</th><th>اتصالات فعال</th></tr>
+                <tr><th>Ø³Ø±ÙˆØ±</th><th>ÙØ¹Ø§Ù„</th><th>ÙˆØ²Ù†</th><th>Ø³Ù‡Ù… ØªØ±Ø§ÙÛŒÚ©</th><th>Ø§Ù…ØªÛŒØ§Ø² Ø³Ù„Ø§Ù…Øª</th><th>Ø§ØªØµØ§Ù„Ø§Øª ÙØ¹Ø§Ù„</th></tr>
               </thead>
               <tbody id="lb-tbody"></tbody>
             </table>
@@ -581,26 +581,26 @@
       <section id="tab-backups" class="tab">
         <div class="card">
           <div class="card-head">
-            <h3>مدیریت پشتیبان‌گیری رمزنگاری‌شده (AES-256-GCM + SHA-256)</h3>
-            <button class="btn btn-primary" id="btn-create-backup">+ ایجاد Snapshot جدید</button>
+            <h3>Ù…Ø¯ÛŒØ±ÛŒØª Ù¾Ø´ØªÛŒØ¨Ø§Ù†â€ŒÚ¯ÛŒØ±ÛŒ Ø±Ù…Ø²Ù†Ú¯Ø§Ø±ÛŒâ€ŒØ´Ø¯Ù‡ (AES-256-GCM + SHA-256)</h3>
+            <button class="btn btn-primary" id="btn-create-backup">+ Ø§ÛŒØ¬Ø§Ø¯ Snapshot Ø¬Ø¯ÛŒØ¯</button>
           </div>
           <div class="list-toolbar">
             <div class="day-pills" id="bkp-day-filters">
-              <button class="day-pill active" type="button" data-bkp-day="all">همه (۱۰ اخیر)</button>
-              <button class="day-pill" type="button" data-bkp-day="0">امروز</button>
-              <button class="day-pill" type="button" data-bkp-day="1">دیروز</button>
-              <button class="day-pill" type="button" data-bkp-day="2">پریروز</button>
+              <button class="day-pill active" type="button" data-bkp-day="all">Ù‡Ù…Ù‡ (Û±Û° Ø§Ø®ÛŒØ±)</button>
+              <button class="day-pill" type="button" data-bkp-day="0">Ø§Ù…Ø±ÙˆØ²</button>
+              <button class="day-pill" type="button" data-bkp-day="1">Ø¯ÛŒØ±ÙˆØ²</button>
+              <button class="day-pill" type="button" data-bkp-day="2">Ù¾Ø±ÛŒØ±ÙˆØ²</button>
             </div>
             <div class="count-modal-ctrl">
-              <input type="number" id="bkp-modal-count" min="1" max="500" value="100" title="تعداد بکاپ‌ها" />
-              <button class="btn btn-sm" type="button" id="btn-open-bkp-modal">نمایش تعداد در مودال</button>
+              <input type="number" id="bkp-modal-count" min="1" max="500" value="100" title="ØªØ¹Ø¯Ø§Ø¯ Ø¨Ú©Ø§Ù¾â€ŒÙ‡Ø§" />
+              <button class="btn btn-sm" type="button" id="btn-open-bkp-modal">Ù†Ù…Ø§ÛŒØ´ ØªØ¹Ø¯Ø§Ø¯ Ø¯Ø± Ù…ÙˆØ¯Ø§Ù„</button>
             </div>
           </div>
           <p class="muted" id="bkp-summary-line" style="margin-bottom:8px;font-size:11.5px;"></p>
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>نسخه</th><th>سرور</th><th>دسته</th><th>حجم</th><th>وضعیت</th><th>تاریخ</th><th>عملیات</th></tr>
+                <tr><th>Ù†Ø³Ø®Ù‡</th><th>Ø³Ø±ÙˆØ±</th><th>Ø¯Ø³ØªÙ‡</th><th>Ø­Ø¬Ù…</th><th>ÙˆØ¶Ø¹ÛŒØª</th><th>ØªØ§Ø±ÛŒØ®</th><th>Ø¹Ù…Ù„ÛŒØ§Øª</th></tr>
               </thead>
               <tbody id="backups-tbody"></tbody>
             </table>
@@ -611,19 +611,19 @@
       <section id="tab-events" class="tab">
         <div class="card">
           <div class="card-head">
-            <h3>رویدادها، هشدارها و گزارش خودترمیمی</h3>
-            <span class="pill pill-info" id="events-count-pill">10 اخیر</span>
+            <h3>Ø±ÙˆÛŒØ¯Ø§Ø¯Ù‡Ø§ØŒ Ù‡Ø´Ø¯Ø§Ø±Ù‡Ø§ Ùˆ Ú¯Ø²Ø§Ø±Ø´ Ø®ÙˆØ¯ØªØ±Ù…ÛŒÙ…ÛŒ</h3>
+            <span class="pill pill-info" id="events-count-pill">10 Ø§Ø®ÛŒØ±</span>
           </div>
           <div class="list-toolbar">
             <div class="day-pills" id="ev-day-filters">
-              <button class="day-pill active" type="button" data-ev-day="all">همه (۱۰ اخیر)</button>
-              <button class="day-pill" type="button" data-ev-day="0">امروز</button>
-              <button class="day-pill" type="button" data-ev-day="1">دیروز</button>
-              <button class="day-pill" type="button" data-ev-day="2">پریروز</button>
+              <button class="day-pill active" type="button" data-ev-day="all">Ù‡Ù…Ù‡ (Û±Û° Ø§Ø®ÛŒØ±)</button>
+              <button class="day-pill" type="button" data-ev-day="0">Ø§Ù…Ø±ÙˆØ²</button>
+              <button class="day-pill" type="button" data-ev-day="1">Ø¯ÛŒØ±ÙˆØ²</button>
+              <button class="day-pill" type="button" data-ev-day="2">Ù¾Ø±ÛŒØ±ÙˆØ²</button>
             </div>
             <div class="count-modal-ctrl">
-              <input type="number" id="ev-modal-count" min="1" max="500" value="100" title="تعداد رویدادها" />
-              <button class="btn btn-sm" type="button" id="btn-open-ev-modal">نمایش تعداد در مودال</button>
+              <input type="number" id="ev-modal-count" min="1" max="500" value="100" title="ØªØ¹Ø¯Ø§Ø¯ Ø±ÙˆÛŒØ¯Ø§Ø¯Ù‡Ø§" />
+              <button class="btn btn-sm" type="button" id="btn-open-ev-modal">Ù†Ù…Ø§ÛŒØ´ ØªØ¹Ø¯Ø§Ø¯ Ø¯Ø± Ù…ÙˆØ¯Ø§Ù„</button>
             </div>
           </div>
           <p class="muted" id="ev-summary-line" style="margin-bottom:8px;font-size:11.5px;"></p>
@@ -633,67 +633,67 @@
 
       <section id="tab-settings" class="tab">
         <div class="subtabs" data-subtab-group="settings">
-          <button class="subtab active" type="button" data-subtab="set-policy">پایش و خودترمیمی</button>
-          <button class="subtab" type="button" data-subtab="set-security">امنیت و SSL</button>
-          <button class="subtab" type="button" data-subtab="set-notify">اعلان و بکاپ تلگرام</button>
-          <button class="subtab" type="button" data-subtab="set-infra">زیرساخت و Bootstrap</button>
+          <button class="subtab active" type="button" data-subtab="set-policy">Ù¾Ø§ÛŒØ´ Ùˆ Ø®ÙˆØ¯ØªØ±Ù…ÛŒÙ…ÛŒ</button>
+          <button class="subtab" type="button" data-subtab="set-security">Ø§Ù…Ù†ÛŒØª Ùˆ SSL</button>
+          <button class="subtab" type="button" data-subtab="set-notify">Ø§Ø¹Ù„Ø§Ù† Ùˆ Ø¨Ú©Ø§Ù¾ ØªÙ„Ú¯Ø±Ø§Ù…</button>
+          <button class="subtab" type="button" data-subtab="set-infra">Ø²ÛŒØ±Ø³Ø§Ø®Øª Ùˆ Bootstrap</button>
         </div>
         <div class="subpanel active" id="sub-set-policy">
           <div class="card">
-            <h3>سیاست‌های پایش تطبیقی، Failover و خودترمیمی</h3>
+            <h3>Ø³ÛŒØ§Ø³Øªâ€ŒÙ‡Ø§ÛŒ Ù¾Ø§ÛŒØ´ ØªØ·Ø¨ÛŒÙ‚ÛŒØŒ Failover Ùˆ Ø®ÙˆØ¯ØªØ±Ù…ÛŒÙ…ÛŒ</h3>
             <form id="settings-form" class="stack-form"></form>
           </div>
         </div>
         <div class="subpanel" id="sub-set-security">
           <div class="grid-2">
             <div class="card">
-              <h3>تغییر رمز / توکن ورود به پنل</h3>
+              <h3>ØªØºÛŒÛŒØ± Ø±Ù…Ø² / ØªÙˆÚ©Ù† ÙˆØ±ÙˆØ¯ Ø¨Ù‡ Ù¾Ù†Ù„</h3>
               <form id="change-token-form" class="stack-form">
-                <input name="current_token" type="password" placeholder="توکن فعلی پنل" required />
-                <input name="new_token" type="password" placeholder="توکن جدید (حداقل ۱۶ کاراکتر)" minlength="16" required />
-                <button class="btn btn-primary" type="submit">تغییر رمز ورود</button>
+                <input name="current_token" type="password" placeholder="ØªÙˆÚ©Ù† ÙØ¹Ù„ÛŒ Ù¾Ù†Ù„" required />
+                <input name="new_token" type="password" placeholder="ØªÙˆÚ©Ù† Ø¬Ø¯ÛŒØ¯ (Ø­Ø¯Ø§Ù‚Ù„ Û±Û¶ Ú©Ø§Ø±Ø§Ú©ØªØ±)" minlength="16" required />
+                <button class="btn btn-primary" type="submit">ØªØºÛŒÛŒØ± Ø±Ù…Ø² ÙˆØ±ÙˆØ¯</button>
                 <p class="muted" id="change-token-result"></p>
               </form>
             </div>
             <div class="card">
-              <h3>SSL / TLS دامنه پنل (Hot-Reload)</h3>
-              <p class="muted" id="ssl-status-text">در حال بررسی...</p>
+              <h3>SSL / TLS Ø¯Ø§Ù…Ù†Ù‡ Ù¾Ù†Ù„ (Hot-Reload)</h3>
+              <p class="muted" id="ssl-status-text">Ø¯Ø± Ø­Ø§Ù„ Ø¨Ø±Ø±Ø³ÛŒ...</p>
               <form id="ssl-form" class="stack-form">
-                <input name="domain" placeholder="دامنه پنل (مثلاً panel.example.com)" required />
-                <input name="email" type="email" placeholder="ایمیل برای Let's Encrypt (اختیاری)" />
+                <input name="domain" placeholder="Ø¯Ø§Ù…Ù†Ù‡ Ù¾Ù†Ù„ (Ù…Ø«Ù„Ø§Ù‹ panel.example.com)" required />
+                <input name="email" type="email" placeholder="Ø§ÛŒÙ…ÛŒÙ„ Ø¨Ø±Ø§ÛŒ Let's Encrypt (Ø§Ø®ØªÛŒØ§Ø±ÛŒ)" />
                 <select name="mode">
-                  <option value="self_signed">گواهی دامنه فوری (Self-Signed TLS 1.3)</option>
-                  <option value="letsencrypt">Let's Encrypt واقعی (نیازمند certbot)</option>
+                  <option value="self_signed">Ú¯ÙˆØ§Ù‡ÛŒ Ø¯Ø§Ù…Ù†Ù‡ ÙÙˆØ±ÛŒ (Self-Signed TLS 1.3)</option>
+                  <option value="letsencrypt">Let's Encrypt ÙˆØ§Ù‚Ø¹ÛŒ (Ù†ÛŒØ§Ø²Ù…Ù†Ø¯ certbot)</option>
                 </select>
-                <button class="btn btn-primary" type="submit">صدور و فعال‌سازی SSL</button>
+                <button class="btn btn-primary" type="submit">ØµØ¯ÙˆØ± Ùˆ ÙØ¹Ø§Ù„â€ŒØ³Ø§Ø²ÛŒ SSL</button>
               </form>
             </div>
           </div>
         </div>
         <div class="subpanel" id="sub-set-notify">
           <div class="card">
-            <h3>اعلان‌های Telegram، آلارم‌ها و ارسال بکاپ ۱۲ ساعته (پیش‌فرض: خاموش)</h3>
+            <h3>Ø§Ø¹Ù„Ø§Ù†â€ŒÙ‡Ø§ÛŒ TelegramØŒ Ø¢Ù„Ø§Ø±Ù…â€ŒÙ‡Ø§ Ùˆ Ø§Ø±Ø³Ø§Ù„ Ø¨Ú©Ø§Ù¾ Û±Û² Ø³Ø§Ø¹ØªÙ‡ (Ù¾ÛŒØ´â€ŒÙØ±Ø¶: Ø®Ø§Ù…ÙˆØ´)</h3>
             <form id="notify-form" class="stack-form">
               <div class="grid-2">
                 <div class="field-group"><label>Telegram Bot Token</label><input name="tg_token" type="password" placeholder="123456:ABC..." /></div>
-                <div class="field-group"><label>Telegram Chat ID</label><input name="tg_chat_id" placeholder="-100... یا Chat ID" /></div>
+                <div class="field-group"><label>Telegram Chat ID</label><input name="tg_chat_id" placeholder="-100... ÛŒØ§ Chat ID" /></div>
               </div>
               <div class="form-row" style="gap:16px;flex-wrap:wrap;margin:6px 0;">
-                <label class="checkbox-row"><input type="checkbox" name="enabled" /> فعال‌سازی اعلان‌ها</label>
-                <label class="checkbox-row"><input type="checkbox" name="tg_enabled" /> ارسال به Telegram</label>
-                <label class="checkbox-row"><input type="checkbox" name="alert_on_outage" checked /> آلارم قطعی</label>
-                <label class="checkbox-row"><input type="checkbox" name="alert_on_recovery" checked /> آلارم ترمیم</label>
-                <label class="checkbox-row"><input type="checkbox" name="alert_on_switch" checked /> آلارم چنج / Failover</label>
-                <label class="checkbox-row"><input type="checkbox" name="send_backup_report" /> ارسال گزارش و بکاپ دوره‌ای</label>
+                <label class="checkbox-row"><input type="checkbox" name="enabled" /> ÙØ¹Ø§Ù„â€ŒØ³Ø§Ø²ÛŒ Ø§Ø¹Ù„Ø§Ù†â€ŒÙ‡Ø§</label>
+                <label class="checkbox-row"><input type="checkbox" name="tg_enabled" /> Ø§Ø±Ø³Ø§Ù„ Ø¨Ù‡ Telegram</label>
+                <label class="checkbox-row"><input type="checkbox" name="alert_on_outage" checked /> Ø¢Ù„Ø§Ø±Ù… Ù‚Ø·Ø¹ÛŒ</label>
+                <label class="checkbox-row"><input type="checkbox" name="alert_on_recovery" checked /> Ø¢Ù„Ø§Ø±Ù… ØªØ±Ù…ÛŒÙ…</label>
+                <label class="checkbox-row"><input type="checkbox" name="alert_on_switch" checked /> Ø¢Ù„Ø§Ø±Ù… Ú†Ù†Ø¬ / Failover</label>
+                <label class="checkbox-row"><input type="checkbox" name="send_backup_report" /> Ø§Ø±Ø³Ø§Ù„ Ú¯Ø²Ø§Ø±Ø´ Ùˆ Ø¨Ú©Ø§Ù¾ Ø¯ÙˆØ±Ù‡â€ŒØ§ÛŒ</label>
               </div>
               <div class="grid-2">
-                <div class="field-group"><label>بازه ارسال بکاپ (ساعت)</label><input name="backup_report_hours" type="number" min="1" max="168" value="12" /></div>
-                <div class="field-group"><label>Webhook HTTPS (اختیاری)</label><input name="wh_url" type="url" placeholder="https://example.com/webhook" /></div>
+                <div class="field-group"><label>Ø¨Ø§Ø²Ù‡ Ø§Ø±Ø³Ø§Ù„ Ø¨Ú©Ø§Ù¾ (Ø³Ø§Ø¹Øª)</label><input name="backup_report_hours" type="number" min="1" max="168" value="12" /></div>
+                <div class="field-group"><label>Webhook HTTPS (Ø§Ø®ØªÛŒØ§Ø±ÛŒ)</label><input name="wh_url" type="url" placeholder="https://example.com/webhook" /></div>
               </div>
-              <label class="checkbox-row"><input type="checkbox" name="wh_enabled" /> ارسال به Webhook</label>
+              <label class="checkbox-row"><input type="checkbox" name="wh_enabled" /> Ø§Ø±Ø³Ø§Ù„ Ø¨Ù‡ Webhook</label>
               <div class="form-row" style="gap:10px;flex-wrap:wrap;margin-bottom:0;">
-                <button class="btn btn-primary" type="submit">ذخیره اعلان‌ها</button>
-                <button class="btn" type="button" id="btn-send-tg-report">ارسال گزارش و بکاپ تستی</button>
+                <button class="btn btn-primary" type="submit">Ø°Ø®ÛŒØ±Ù‡ Ø§Ø¹Ù„Ø§Ù†â€ŒÙ‡Ø§</button>
+                <button class="btn" type="button" id="btn-send-tg-report">Ø§Ø±Ø³Ø§Ù„ Ú¯Ø²Ø§Ø±Ø´ Ùˆ Ø¨Ú©Ø§Ù¾ ØªØ³ØªÛŒ</button>
               </div>
               <p class="muted" id="tg-report-msg" style="font-size:12px;"></p>
             </form>
@@ -702,45 +702,45 @@
         <div class="subpanel" id="sub-set-infra">
           <div class="grid-2">
             <div class="card">
-              <h3>بازیابی سطح Provider / OOB (پیش‌فرض: خاموش)</h3>
+              <h3>Ø¨Ø§Ø²ÛŒØ§Ø¨ÛŒ Ø³Ø·Ø­ Provider / OOB (Ù¾ÛŒØ´â€ŒÙØ±Ø¶: Ø®Ø§Ù…ÙˆØ´)</h3>
               <form id="provider-form" class="stack-form">
-                <label class="checkbox-row"><input type="checkbox" name="enabled" /> فعال‌سازی OOB / Provider API</label>
+                <label class="checkbox-row"><input type="checkbox" name="enabled" /> ÙØ¹Ø§Ù„â€ŒØ³Ø§Ø²ÛŒ OOB / Provider API</label>
                 <select name="provider">
                   <option value="hetzner">Hetzner Cloud</option>
                   <option value="vultr">Vultr</option>
                   <option value="generic">Generic HTTPS Endpoint</option>
                 </select>
-                <input name="server_ref" placeholder="شناسه سرور در پنل Provider" />
+                <input name="server_ref" placeholder="Ø´Ù†Ø§Ø³Ù‡ Ø³Ø±ÙˆØ± Ø¯Ø± Ù¾Ù†Ù„ Provider" />
                 <input name="api_token" type="password" placeholder="Provider API Token" />
-                <input name="endpoint" type="url" placeholder="https://... (فقط برای Generic)" />
-                <button class="btn btn-primary" type="submit">ذخیره تنظیمات Provider</button>
+                <input name="endpoint" type="url" placeholder="https://... (ÙÙ‚Ø· Ø¨Ø±Ø§ÛŒ Generic)" />
+                <button class="btn btn-primary" type="submit">Ø°Ø®ÛŒØ±Ù‡ ØªÙ†Ø¸ÛŒÙ…Ø§Øª Provider</button>
               </form>
             </div>
             <div class="card">
-              <h3>ویزارد نصب و ثبت خودکار سرور ایران / خارج</h3>
+              <h3>ÙˆÛŒØ²Ø§Ø±Ø¯ Ù†ØµØ¨ Ùˆ Ø«Ø¨Øª Ø®ÙˆØ¯Ú©Ø§Ø± Ø³Ø±ÙˆØ± Ø§ÛŒØ±Ø§Ù† / Ø®Ø§Ø±Ø¬</h3>
               <form id="provision-form" class="stack-form">
-                <input name="name" placeholder="نام سرور (مثلاً IR-Node-01 یا DE-Exit-01)" required />
+                <input name="name" placeholder="Ù†Ø§Ù… Ø³Ø±ÙˆØ± (Ù…Ø«Ù„Ø§Ù‹ IR-Node-01 ÛŒØ§ DE-Exit-01)" required />
                 <select name="location">
-                  <option value="iran">سرور ایران (پیش‌فرض: Primary)</option>
-                  <option value="foreign">سرور خارج (پیش‌فرض: Transit)</option>
+                  <option value="iran">Ø³Ø±ÙˆØ± Ø§ÛŒØ±Ø§Ù† (Ù¾ÛŒØ´â€ŒÙØ±Ø¶: Primary)</option>
+                  <option value="foreign">Ø³Ø±ÙˆØ± Ø®Ø§Ø±Ø¬ (Ù¾ÛŒØ´â€ŒÙØ±Ø¶: Transit)</option>
                 </select>
-                <input name="ip" placeholder="آدرس IP سرور" required />
-                <input name="ssh_port" type="number" value="22" placeholder="پورت SSH" />
-                <input name="username" value="root" placeholder="نام کاربری SSH" />
-                <input name="auth_secret" type="password" placeholder="رمز / Secret اختیاری (رمزنگاری AES-256-GCM)" />
-                <label class="checkbox-row"><input type="checkbox" name="dry_run" checked /> حالت Dry-Run (بدون اتصال واقعی SSH)</label>
-                <button class="btn btn-primary" type="submit">شروع نصب و پیکربندی خودکار</button>
+                <input name="ip" placeholder="Ø¢Ø¯Ø±Ø³ IP Ø³Ø±ÙˆØ±" required />
+                <input name="ssh_port" type="number" value="22" placeholder="Ù¾ÙˆØ±Øª SSH" />
+                <input name="username" value="root" placeholder="Ù†Ø§Ù… Ú©Ø§Ø±Ø¨Ø±ÛŒ SSH" />
+                <input name="auth_secret" type="password" placeholder="Ø±Ù…Ø² / Secret Ø§Ø®ØªÛŒØ§Ø±ÛŒ (Ø±Ù…Ø²Ù†Ú¯Ø§Ø±ÛŒ AES-256-GCM)" />
+                <label class="checkbox-row"><input type="checkbox" name="dry_run" checked /> Ø­Ø§Ù„Øª Dry-Run (Ø¨Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„ ÙˆØ§Ù‚Ø¹ÛŒ SSH)</label>
+                <button class="btn btn-primary" type="submit">Ø´Ø±ÙˆØ¹ Ù†ØµØ¨ Ùˆ Ù¾ÛŒÚ©Ø±Ø¨Ù†Ø¯ÛŒ Ø®ÙˆØ¯Ú©Ø§Ø±</button>
                 <div class="muted" id="provision-result"></div>
               </form>
             </div>
             <div class="card">
-              <h3>کشف فقط-خواندنی سرور با SSH Bootstrap</h3>
+              <h3>Ú©Ø´Ù ÙÙ‚Ø·-Ø®ÙˆØ§Ù†Ø¯Ù†ÛŒ Ø³Ø±ÙˆØ± Ø¨Ø§ SSH Bootstrap</h3>
               <form id="bootstrap-form" class="stack-form">
-                <input name="ip" placeholder="IP سرور مقصد" required />
-                <input name="ssh_port" type="number" value="22" placeholder="پورت SSH" />
-                <input name="username" value="root" placeholder="نام کاربری SSH" />
-                <label class="checkbox-row"><input type="checkbox" name="dry_run" checked /> حالت Dry-Run (تست بدون اتصال واقعی)</label>
-                <button class="btn btn-primary" type="submit">شروع کشف SSH</button>
+                <input name="ip" placeholder="IP Ø³Ø±ÙˆØ± Ù…Ù‚ØµØ¯" required />
+                <input name="ssh_port" type="number" value="22" placeholder="Ù¾ÙˆØ±Øª SSH" />
+                <input name="username" value="root" placeholder="Ù†Ø§Ù… Ú©Ø§Ø±Ø¨Ø±ÛŒ SSH" />
+                <label class="checkbox-row"><input type="checkbox" name="dry_run" checked /> Ø­Ø§Ù„Øª Dry-Run (ØªØ³Øª Ø¨Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„ ÙˆØ§Ù‚Ø¹ÛŒ)</label>
+                <button class="btn btn-primary" type="submit">Ø´Ø±ÙˆØ¹ Ú©Ø´Ù SSH</button>
                 <p class="muted" id="bootstrap-result"></p>
               </form>
             </div>
@@ -752,39 +752,39 @@
   <div id="tunnel-wizard-modal" class="rahban-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="tw-modal-title">
     <div class="rahban-modal">
       <div class="rahban-modal-head">
-        <h3 id="tw-modal-title">افزودن، همزمان‌سازی و پشتیبان تانل</h3>
-        <button class="btn btn-sm" type="button" id="btn-close-tunnel-wizard">بستن ×</button>
+        <h3 id="tw-modal-title">Ø§ÙØ²ÙˆØ¯Ù†ØŒ Ù‡Ù…Ø²Ù…Ø§Ù†â€ŒØ³Ø§Ø²ÛŒ Ùˆ Ù¾Ø´ØªÛŒØ¨Ø§Ù† ØªØ§Ù†Ù„</h3>
+        <button class="btn btn-sm" type="button" id="btn-close-tunnel-wizard">Ø¨Ø³ØªÙ† Ã—</button>
       </div>
       <div class="rahban-modal-body">
         <div class="modal-tabs" id="tw-modal-tabs">
-          <button class="modal-tab active" type="button" data-tw-tab="new">ساخت تانل جدید</button>
-          <button class="modal-tab" type="button" data-tw-tab="concurrent">ساخت تانل همزمان</button>
-          <button class="modal-tab" type="button" data-tw-tab="backup">ساخت تانل پشتیبان</button>
+          <button class="modal-tab active" type="button" data-tw-tab="new">Ø³Ø§Ø®Øª ØªØ§Ù†Ù„ Ø¬Ø¯ÛŒØ¯</button>
+          <button class="modal-tab" type="button" data-tw-tab="concurrent">Ø³Ø§Ø®Øª ØªØ§Ù†Ù„ Ù‡Ù…Ø²Ù…Ø§Ù†</button>
+          <button class="modal-tab" type="button" data-tw-tab="backup">Ø³Ø§Ø®Øª ØªØ§Ù†Ù„ Ù¾Ø´ØªÛŒØ¨Ø§Ù†</button>
         </div>
 
         <div class="modal-tab-panel active" id="tw-panel-new">
           <form id="global-tunnel-form" class="stack-form">
             <div class="grid-3">
               <div class="field-group">
-                <label>۱. نوع تانل</label>
+                <label>Û±. Ù†ÙˆØ¹ ØªØ§Ù†Ù„</label>
                 <select id="gt-family"></select>
               </div>
               <div class="field-group">
-                <label>۲. ترنسپورت / پروتکل مربوطه</label>
+                <label>Û². ØªØ±Ù†Ø³Ù¾ÙˆØ±Øª / Ù¾Ø±ÙˆØªÚ©Ù„ Ù…Ø±Ø¨ÙˆØ·Ù‡</label>
                 <select name="tunnel_type" id="gt-type"></select>
               </div>
               <div class="field-group">
-                <label>یا انتخاب تانل فعال موجود</label>
+                <label>ÛŒØ§ Ø§Ù†ØªØ®Ø§Ø¨ ØªØ§Ù†Ù„ ÙØ¹Ø§Ù„ Ù…ÙˆØ¬ÙˆØ¯</label>
                 <select name="tunnel_id" id="global-tunnel-select"></select>
               </div>
             </div>
             <div class="grid-2" style="margin-top:8px;">
               <div class="field-group">
-                <label>سرور مبدا / ایران</label>
+                <label>Ø³Ø±ÙˆØ± Ù…Ø¨Ø¯Ø§ / Ø§ÛŒØ±Ø§Ù†</label>
                 <select name="source_server_id" id="gt-src-server"></select>
               </div>
               <div class="field-group">
-                <label>سرور مقصد / خارج</label>
+                <label>Ø³Ø±ÙˆØ± Ù…Ù‚ØµØ¯ / Ø®Ø§Ø±Ø¬</label>
                 <select name="target_server_id" id="gt-dst-server"></select>
               </div>
               <div class="field-group">
@@ -804,21 +804,21 @@
                 <input name="routing_deps" id="gt-routes" placeholder="10.239.20.0/30" />
               </div>
               <div class="field-group">
-                <label>Forward Ports (پورت‌های کانفیگ)</label>
+                <label>Forward Ports (Ù¾ÙˆØ±Øªâ€ŒÙ‡Ø§ÛŒ Ú©Ø§Ù†ÙÛŒÚ¯)</label>
                 <input name="ports" id="gt-ports" placeholder="7898, 443, 8443" />
               </div>
             </div>
             <div class="form-row" style="margin-top:12px;flex-wrap:wrap;gap:8px;">
               <button class="btn" type="button" id="btn-generate-tunnel" style="display:inline-flex;align-items:center;gap:6px;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                <span>تولید خودکار مقادیر</span>
+                <span>ØªÙˆÙ„ÛŒØ¯ Ø®ÙˆØ¯Ú©Ø§Ø± Ù…Ù‚Ø§Ø¯ÛŒØ±</span>
               </button>
               <button class="btn" type="button" id="btn-probe-matrix" style="display:inline-flex;align-items:center;gap:6px;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-                <span>تست و مقایسه همه تانل‌ها</span>
+                <span>ØªØ³Øª Ùˆ Ù…Ù‚Ø§ÛŒØ³Ù‡ Ù‡Ù…Ù‡ ØªØ§Ù†Ù„â€ŒÙ‡Ø§</span>
               </button>
-              <button class="btn" type="button" id="btn-test-global-tunnel">۱. پیش‌تست واقعی با این مقادیر</button>
-              <button class="btn btn-primary hidden" type="submit" id="btn-apply-global-tunnel">۲. تأیید و ساخت تانل</button>
+              <button class="btn" type="button" id="btn-test-global-tunnel">Û±. Ù¾ÛŒØ´â€ŒØªØ³Øª ÙˆØ§Ù‚Ø¹ÛŒ Ø¨Ø§ Ø§ÛŒÙ† Ù…Ù‚Ø§Ø¯ÛŒØ±</button>
+              <button class="btn btn-primary hidden" type="submit" id="btn-apply-global-tunnel">Û². ØªØ£ÛŒÛŒØ¯ Ùˆ Ø³Ø§Ø®Øª ØªØ§Ù†Ù„</button>
             </div>
           </form>
           <div class="route-preview-box hidden" id="probe-matrix-results" style="margin-top:12px;"></div>
@@ -827,49 +827,49 @@
         </div>
 
         <div class="modal-tab-panel" id="tw-panel-concurrent">
-          <p class="muted" style="margin-bottom:10px;font-size:12px;">برای هر سرور می‌توانید چند تانل همزمان با پورت تانل متفاوت و پورت کانفیگ مشترک بسازید تا تانل‌ها موازی فعال باشند.</p>
+          <p class="muted" style="margin-bottom:10px;font-size:12px;">Ø¨Ø±Ø§ÛŒ Ù‡Ø± Ø³Ø±ÙˆØ± Ù…ÛŒâ€ŒØªÙˆØ§Ù†ÛŒØ¯ Ú†Ù†Ø¯ ØªØ§Ù†Ù„ Ù‡Ù…Ø²Ù…Ø§Ù† Ø¨Ø§ Ù¾ÙˆØ±Øª ØªØ§Ù†Ù„ Ù…ØªÙØ§ÙˆØª Ùˆ Ù¾ÙˆØ±Øª Ú©Ø§Ù†ÙÛŒÚ¯ Ù…Ø´ØªØ±Ú© Ø¨Ø³Ø§Ø²ÛŒØ¯ ØªØ§ ØªØ§Ù†Ù„â€ŒÙ‡Ø§ Ù…ÙˆØ§Ø²ÛŒ ÙØ¹Ø§Ù„ Ø¨Ø§Ø´Ù†Ø¯.</p>
           <form id="concurrent-tunnel-form" class="stack-form">
             <div class="grid-3">
-              <div class="field-group"><label>نام تانل</label><input name="name" placeholder="مثلاً BH-Conc-02" required /></div>
-              <div class="field-group"><label>سرور مبدا</label><select name="source_server_id" id="ct-src-server" required></select></div>
-              <div class="field-group"><label>سرور مقصد</label><select name="target_server_id" id="ct-dst-server" required></select></div>
-              <div class="field-group"><label>نوع تانل</label><select id="ct-family"></select></div>
-              <div class="field-group"><label>پروتکل / ترنسپورت</label><select name="type" id="ct-type" required></select></div>
-              <div class="field-group"><label>پورت تانل (یکتا روی سرور)</label><input name="tunnel_port" type="number" min="1" max="65535" placeholder="3081" required /></div>
-              <div class="field-group"><label>پورت‌های کانفیگ مشترک</label><input name="ports" placeholder="443,2087" /></div>
-              <div class="field-group"><label>گروه Failover</label><input name="failover_group" placeholder="main-443" /></div>
-              <div class="field-group"><label>اولویت (کمتر = بالاتر)</label><input name="priority" type="number" min="1" max="99" value="10" /></div>
-              <div class="field-group"><label>اینترفیس / سرویس</label><input name="interface_name" placeholder="bh-tcpmux2" /></div>
+              <div class="field-group"><label>Ù†Ø§Ù… ØªØ§Ù†Ù„</label><input name="name" placeholder="Ù…Ø«Ù„Ø§Ù‹ BH-Conc-02" required /></div>
+              <div class="field-group"><label>Ø³Ø±ÙˆØ± Ù…Ø¨Ø¯Ø§</label><select name="source_server_id" id="ct-src-server" required></select></div>
+              <div class="field-group"><label>Ø³Ø±ÙˆØ± Ù…Ù‚ØµØ¯</label><select name="target_server_id" id="ct-dst-server" required></select></div>
+              <div class="field-group"><label>Ù†ÙˆØ¹ ØªØ§Ù†Ù„</label><select id="ct-family"></select></div>
+              <div class="field-group"><label>Ù¾Ø±ÙˆØªÚ©Ù„ / ØªØ±Ù†Ø³Ù¾ÙˆØ±Øª</label><select name="type" id="ct-type" required></select></div>
+              <div class="field-group"><label>Ù¾ÙˆØ±Øª ØªØ§Ù†Ù„ (ÛŒÚ©ØªØ§ Ø±ÙˆÛŒ Ø³Ø±ÙˆØ±)</label><input name="tunnel_port" type="number" min="1" max="65535" placeholder="3081" required /></div>
+              <div class="field-group"><label>Ù¾ÙˆØ±Øªâ€ŒÙ‡Ø§ÛŒ Ú©Ø§Ù†ÙÛŒÚ¯ Ù…Ø´ØªØ±Ú©</label><input name="ports" placeholder="443,2087" /></div>
+              <div class="field-group"><label>Ú¯Ø±ÙˆÙ‡ Failover</label><input name="failover_group" placeholder="main-443" /></div>
+              <div class="field-group"><label>Ø§ÙˆÙ„ÙˆÛŒØª (Ú©Ù…ØªØ± = Ø¨Ø§Ù„Ø§ØªØ±)</label><input name="priority" type="number" min="1" max="99" value="10" /></div>
+              <div class="field-group"><label>Ø§ÛŒÙ†ØªØ±ÙÛŒØ³ / Ø³Ø±ÙˆÛŒØ³</label><input name="interface_name" placeholder="bh-tcpmux2" /></div>
             </div>
             <div class="form-row" style="margin-top:8px;margin-bottom:0;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-              <label class="checkbox-row"><input type="checkbox" name="is_backup" /> ثبت به‌عنوان تانل جایگزین (Standby)</label>
-              <button class="btn btn-primary btn-sm" type="submit">افزودن تانل همزمان</button>
+              <label class="checkbox-row"><input type="checkbox" name="is_backup" /> Ø«Ø¨Øª Ø¨Ù‡â€ŒØ¹Ù†ÙˆØ§Ù† ØªØ§Ù†Ù„ Ø¬Ø§ÛŒÚ¯Ø²ÛŒÙ† (Standby)</label>
+              <button class="btn btn-primary btn-sm" type="submit">Ø§ÙØ²ÙˆØ¯Ù† ØªØ§Ù†Ù„ Ù‡Ù…Ø²Ù…Ø§Ù†</button>
             </div>
           </form>
           <p class="muted" id="ct-msg" style="margin-top:8px;font-size:12px;"></p>
           <div class="form-row" style="margin-top:10px;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-sm" type="button" id="btn-bh-plan">تولید کانفیگ واقعی Backhaul</button>
-            <button class="btn btn-primary btn-sm" type="button" id="btn-bh-deploy">استقرار و بررسی Backhaul</button>
+            <button class="btn btn-sm" type="button" id="btn-bh-plan">ØªÙˆÙ„ÛŒØ¯ Ú©Ø§Ù†ÙÛŒÚ¯ ÙˆØ§Ù‚Ø¹ÛŒ Backhaul</button>
+            <button class="btn btn-primary btn-sm" type="button" id="btn-bh-deploy">Ø§Ø³ØªÙ‚Ø±Ø§Ø± Ùˆ Ø¨Ø±Ø±Ø³ÛŒ Backhaul</button>
           </div>
           <pre id="bh-plan-output" dir="ltr" style="display:none;margin-top:10px;background:#0f172a;color:#e2e8f0;padding:12px;border-radius:10px;font-size:11.5px;overflow:auto;max-height:260px;line-height:1.5;border:1px solid var(--border);"></pre>
         </div>
 
         <div class="modal-tab-panel" id="tw-panel-backup">
-          <p class="muted" style="margin-bottom:10px;font-size:12px;">یک تانل اصلی را انتخاب کنید تا تانل پشتیبان (Standby) با همان سرورها و پورت‌های کانفیگ و پورت تانل یکتا ساخته شود و در صورت اختلال خودکار جایگزین شود.</p>
+          <p class="muted" style="margin-bottom:10px;font-size:12px;">ÛŒÚ© ØªØ§Ù†Ù„ Ø§ØµÙ„ÛŒ Ø±Ø§ Ø§Ù†ØªØ®Ø§Ø¨ Ú©Ù†ÛŒØ¯ ØªØ§ ØªØ§Ù†Ù„ Ù¾Ø´ØªÛŒØ¨Ø§Ù† (Standby) Ø¨Ø§ Ù‡Ù…Ø§Ù† Ø³Ø±ÙˆØ±Ù‡Ø§ Ùˆ Ù¾ÙˆØ±Øªâ€ŒÙ‡Ø§ÛŒ Ú©Ø§Ù†ÙÛŒÚ¯ Ùˆ Ù¾ÙˆØ±Øª ØªØ§Ù†Ù„ ÛŒÚ©ØªØ§ Ø³Ø§Ø®ØªÙ‡ Ø´ÙˆØ¯ Ùˆ Ø¯Ø± ØµÙˆØ±Øª Ø§Ø®ØªÙ„Ø§Ù„ Ø®ÙˆØ¯Ú©Ø§Ø± Ø¬Ø§ÛŒÚ¯Ø²ÛŒÙ† Ø´ÙˆØ¯.</p>
           <form id="backup-tunnel-form" class="stack-form">
             <div class="grid-3">
-              <div class="field-group"><label>تانل اصلی (مرجع)</label><select id="bt-primary-select" required></select></div>
-              <div class="field-group"><label>نام تانل پشتیبان</label><input name="name" id="bt-name" placeholder="مثلاً Standby-02" required /></div>
-              <div class="field-group"><label>پورت تانل یکتا</label><input name="tunnel_port" id="bt-tun-port" type="number" min="1" max="65535" placeholder="3091" required /></div>
-              <div class="field-group"><label>نوع تانل</label><select id="bt-family"></select></div>
-              <div class="field-group"><label>پروتکل / ترنسپورت</label><select name="type" id="bt-type" required></select></div>
-              <div class="field-group"><label>اینترفیس / سرویس</label><input name="interface_name" id="bt-iface" placeholder="bh-backup1" /></div>
-              <div class="field-group"><label>پورت‌های کانفیگ (مشترک)</label><input name="ports" id="bt-ports" placeholder="443,2087" /></div>
-              <div class="field-group"><label>گروه Failover</label><input name="failover_group" id="bt-group" placeholder="main-443" /></div>
-              <div class="field-group"><label>اولویت (کمتر = بالاتر)</label><input name="priority" id="bt-priority" type="number" min="1" max="99" value="20" /></div>
+              <div class="field-group"><label>ØªØ§Ù†Ù„ Ø§ØµÙ„ÛŒ (Ù…Ø±Ø¬Ø¹)</label><select id="bt-primary-select" required></select></div>
+              <div class="field-group"><label>Ù†Ø§Ù… ØªØ§Ù†Ù„ Ù¾Ø´ØªÛŒØ¨Ø§Ù†</label><input name="name" id="bt-name" placeholder="Ù…Ø«Ù„Ø§Ù‹ Standby-02" required /></div>
+              <div class="field-group"><label>Ù¾ÙˆØ±Øª ØªØ§Ù†Ù„ ÛŒÚ©ØªØ§</label><input name="tunnel_port" id="bt-tun-port" type="number" min="1" max="65535" placeholder="3091" required /></div>
+              <div class="field-group"><label>Ù†ÙˆØ¹ ØªØ§Ù†Ù„</label><select id="bt-family"></select></div>
+              <div class="field-group"><label>Ù¾Ø±ÙˆØªÚ©Ù„ / ØªØ±Ù†Ø³Ù¾ÙˆØ±Øª</label><select name="type" id="bt-type" required></select></div>
+              <div class="field-group"><label>Ø§ÛŒÙ†ØªØ±ÙÛŒØ³ / Ø³Ø±ÙˆÛŒØ³</label><input name="interface_name" id="bt-iface" placeholder="bh-backup1" /></div>
+              <div class="field-group"><label>Ù¾ÙˆØ±Øªâ€ŒÙ‡Ø§ÛŒ Ú©Ø§Ù†ÙÛŒÚ¯ (Ù…Ø´ØªØ±Ú©)</label><input name="ports" id="bt-ports" placeholder="443,2087" /></div>
+              <div class="field-group"><label>Ú¯Ø±ÙˆÙ‡ Failover</label><input name="failover_group" id="bt-group" placeholder="main-443" /></div>
+              <div class="field-group"><label>Ø§ÙˆÙ„ÙˆÛŒØª (Ú©Ù…ØªØ± = Ø¨Ø§Ù„Ø§ØªØ±)</label><input name="priority" id="bt-priority" type="number" min="1" max="99" value="20" /></div>
             </div>
             <div class="form-row" style="margin-top:8px;justify-content:flex-end;">
-              <button class="btn btn-primary btn-sm" type="submit">ساخت تانل پشتیبان واقعی</button>
+              <button class="btn btn-primary btn-sm" type="submit">Ø³Ø§Ø®Øª ØªØ§Ù†Ù„ Ù¾Ø´ØªÛŒØ¨Ø§Ù† ÙˆØ§Ù‚Ø¹ÛŒ</button>
             </div>
           </form>
           <p class="muted" id="bt-msg" style="margin-top:8px;font-size:12px;"></p>
@@ -880,30 +880,30 @@
   <div id="tunnel-edit-modal" class="rahban-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="te-modal-title">
     <div class="rahban-modal">
       <div class="rahban-modal-head">
-        <h3 id="te-modal-title">ویرایش تانل، پورت‌ها و تغییر پروتکل</h3>
-        <button class="btn btn-sm" type="button" id="btn-cancel-tun-edit">بستن ×</button>
+        <h3 id="te-modal-title">ÙˆÛŒØ±Ø§ÛŒØ´ ØªØ§Ù†Ù„ØŒ Ù¾ÙˆØ±Øªâ€ŒÙ‡Ø§ Ùˆ ØªØºÛŒÛŒØ± Ù¾Ø±ÙˆØªÚ©Ù„</h3>
+        <button class="btn btn-sm" type="button" id="btn-cancel-tun-edit">Ø¨Ø³ØªÙ† Ã—</button>
       </div>
       <div class="rahban-modal-body">
         <form id="tunnel-edit-form" class="stack-form">
           <input type="hidden" name="id" id="te-id" />
           <div class="grid-3">
-            <div class="field-group"><label>نام تانل</label><input name="name" id="te-name" required /></div>
-            <div class="field-group"><label>نوع تانل</label><select id="te-family"></select></div>
-            <div class="field-group"><label>پروتکل / ترنسپورت</label><select name="type" id="te-type" required></select></div>
-            <div class="field-group"><label>اینترفیس / سرویس</label><input name="interface_name" id="te-iface" /></div>
-            <div class="field-group"><label>پورت تانل (یکتا)</label><input name="tunnel_port" id="te-tun-port" type="number" min="0" max="65535" /></div>
-            <div class="field-group"><label>پورت‌های کانفیگ (جدا شده با کاما)</label><input name="ports" id="te-ports" placeholder="443,2087" /></div>
-            <div class="field-group"><label>گروه Failover</label><input name="failover_group" id="te-group" /></div>
+            <div class="field-group"><label>Ù†Ø§Ù… ØªØ§Ù†Ù„</label><input name="name" id="te-name" required /></div>
+            <div class="field-group"><label>Ù†ÙˆØ¹ ØªØ§Ù†Ù„</label><select id="te-family"></select></div>
+            <div class="field-group"><label>Ù¾Ø±ÙˆØªÚ©Ù„ / ØªØ±Ù†Ø³Ù¾ÙˆØ±Øª</label><select name="type" id="te-type" required></select></div>
+            <div class="field-group"><label>Ø§ÛŒÙ†ØªØ±ÙÛŒØ³ / Ø³Ø±ÙˆÛŒØ³</label><input name="interface_name" id="te-iface" /></div>
+            <div class="field-group"><label>Ù¾ÙˆØ±Øª ØªØ§Ù†Ù„ (ÛŒÚ©ØªØ§)</label><input name="tunnel_port" id="te-tun-port" type="number" min="0" max="65535" /></div>
+            <div class="field-group"><label>Ù¾ÙˆØ±Øªâ€ŒÙ‡Ø§ÛŒ Ú©Ø§Ù†ÙÛŒÚ¯ (Ø¬Ø¯Ø§ Ø´Ø¯Ù‡ Ø¨Ø§ Ú©Ø§Ù…Ø§)</label><input name="ports" id="te-ports" placeholder="443,2087" /></div>
+            <div class="field-group"><label>Ú¯Ø±ÙˆÙ‡ Failover</label><input name="failover_group" id="te-group" /></div>
             <div class="field-group"><label>Local Endpoint</label><input name="local_endpoint" id="te-local-ep" /></div>
             <div class="field-group"><label>Remote Endpoint</label><input name="remote_endpoint" id="te-remote-ep" /></div>
-            <div class="field-group"><label>اولویت (کمتر = بالاتر)</label><input name="priority" id="te-priority" type="number" min="0" max="99" /></div>
+            <div class="field-group"><label>Ø§ÙˆÙ„ÙˆÛŒØª (Ú©Ù…ØªØ± = Ø¨Ø§Ù„Ø§ØªØ±)</label><input name="priority" id="te-priority" type="number" min="0" max="99" /></div>
           </div>
           <div class="form-row" style="margin-top:10px;justify-content:space-between;flex-wrap:wrap;gap:8px;">
             <div style="display:flex;gap:14px;flex-wrap:wrap;">
-              <label class="checkbox-row"><input type="checkbox" id="te-auto-heal" /> خودترمیمی فعال</label>
-              <label class="checkbox-row"><input type="checkbox" id="te-apply" checked /> اعمال واقعی روی ایجنت سرور</label>
+              <label class="checkbox-row"><input type="checkbox" id="te-auto-heal" /> Ø®ÙˆØ¯ØªØ±Ù…ÛŒÙ…ÛŒ ÙØ¹Ø§Ù„</label>
+              <label class="checkbox-row"><input type="checkbox" id="te-apply" checked /> Ø§Ø¹Ù…Ø§Ù„ ÙˆØ§Ù‚Ø¹ÛŒ Ø±ÙˆÛŒ Ø§ÛŒØ¬Ù†Øª Ø³Ø±ÙˆØ±</label>
             </div>
-            <button class="btn btn-primary btn-sm" type="submit">ذخیره و اعمال</button>
+            <button class="btn btn-primary btn-sm" type="submit">Ø°Ø®ÛŒØ±Ù‡ Ùˆ Ø§Ø¹Ù…Ø§Ù„</button>
           </div>
           <p class="muted" id="te-msg" style="margin-top:6px;font-size:12px;"></p>
         </form>
@@ -913,14 +913,14 @@
   <div id="agent-commands-modal" class="rahban-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cmd-modal-title">
     <div class="rahban-modal">
       <div class="rahban-modal-head">
-        <h3 id="cmd-modal-title">صف و نتیجه واقعی دستورات ایجنت</h3>
-        <button class="btn btn-sm" type="button" id="btn-close-commands-modal">بستن ×</button>
+        <h3 id="cmd-modal-title">ØµÙ Ùˆ Ù†ØªÛŒØ¬Ù‡ ÙˆØ§Ù‚Ø¹ÛŒ Ø¯Ø³ØªÙˆØ±Ø§Øª Ø§ÛŒØ¬Ù†Øª</h3>
+        <button class="btn btn-sm" type="button" id="btn-close-commands-modal">Ø¨Ø³ØªÙ† Ã—</button>
       </div>
       <div class="rahban-modal-body">
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>دستور</th><th>سرور</th><th>وضعیت</th><th>نتیجه واقعی / خطا</th><th>زمان</th></tr>
+              <tr><th>Ø¯Ø³ØªÙˆØ±</th><th>Ø³Ø±ÙˆØ±</th><th>ÙˆØ¶Ø¹ÛŒØª</th><th>Ù†ØªÛŒØ¬Ù‡ ÙˆØ§Ù‚Ø¹ÛŒ / Ø®Ø·Ø§</th><th>Ø²Ù…Ø§Ù†</th></tr>
             </thead>
             <tbody id="commands-tbody"></tbody>
           </table>
@@ -931,12 +931,12 @@
   <div id="records-viewer-modal" class="rahban-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rvm-title">
     <div class="rahban-modal">
       <div class="rahban-modal-head">
-        <h3 id="rvm-title">نمایش رکوردها</h3>
-        <button class="btn btn-sm" type="button" id="btn-close-rvm">بستن ×</button>
+        <h3 id="rvm-title">Ù†Ù…Ø§ÛŒØ´ Ø±Ú©ÙˆØ±Ø¯Ù‡Ø§</h3>
+        <button class="btn btn-sm" type="button" id="btn-close-rvm">Ø¨Ø³ØªÙ† Ã—</button>
       </div>
       <div class="rahban-modal-body" id="rvm-body"></div>
     </div>
   </div>
-  <script src="app.js?v=20261231v25"></script>
+  <script src="app.js?v=20261231v26"></script>
 </body>
 </html>

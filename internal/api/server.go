@@ -208,6 +208,7 @@ func (s *Server) registerRoutes(staticDir string) {
 	s.agentMux.HandleFunc("POST /api/v1/agent/heartbeat", s.handleAgentHeartbeat)
 	s.agentMux.HandleFunc("POST /api/v1/agent/command-result", s.handleAgentCommandResult)
 	s.agentMux.HandleFunc("GET /api/v1/agent/binary", s.handleAgentBinary)
+	s.agentMux.HandleFunc("GET /api/v1/stealth/binary", s.handleStealthBinary)
 
 	// Static dashboard
 	if staticDir != "" {
@@ -1687,16 +1688,26 @@ func (s *Server) handleProbeTunnelMatrix(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	probeIP := dstSrv.IP
-	sshPort := dstSrv.SSHPort
+	probeIP, swapped, sameHost := pickRemoteProbeIP(srcSrv.IP, dstSrv.IP)
+	probeTargetSrv := dstSrv
+	if swapped {
+		probeTargetSrv = srcSrv
+	}
+	sshPort := probeTargetSrv.SSHPort
 	if sshPort <= 0 {
 		sshPort = 22
+	}
+	if sameHost {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "loopback probe blocked: source and target resolve to this Core host — select two distinct servers",
+		})
+		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
 
 	// 1. Real ICMP probe via shared preflight engine (avg RTT, jitter, packet loss)
-	pf := runRealPreflight(ctx, srcSrv.IP, probeIP, "", in.Ports, nil)
+	pf := runRealPreflight(ctx, srcSrv.IP, dstSrv.IP, "", in.Ports, nil)
 	icmpOK := pf.AvgRTTMs > 0 || (pf.PacketLossPct == 0 && pf.TargetIP != "" && len(pf.Checks) > 0 && func() bool {
 		for _, ch := range pf.Checks {
 			if strings.Contains(strings.ToLower(ch.Name), "icmp") {
@@ -1705,7 +1716,7 @@ func (s *Server) handleProbeTunnelMatrix(w http.ResponseWriter, r *http.Request,
 		}
 		return false
 	}())
-	// 2. Real TCP handshake probe on target SSH port (measures real TCP path viability)
+	// 2. Real TCP handshake probe on remote peer SSH port (measures real cross-network TCP path viability)
 	tcpOK, tcpRTT := agent.ProbeEndpoint(net.JoinHostPort(probeIP, strconv.Itoa(sshPort)), 2500*time.Millisecond)
 	// 3. Real check of any user-entered port(s) on target IP (if already open)
 	var firstPort int
@@ -1747,6 +1758,7 @@ func (s *Server) handleProbeTunnelMatrix(w http.ResponseWriter, r *http.Request,
 		bonus  float64
 		tcp    bool
 	}{
+		{"stealth", "rahban_stealth", "Rahban-Stealth (Dual Auto Direct+Reverse)", "L4 AEAD Zero-FP", true, 4.0, true},
 		{"backhaul", "backhaul_tcpmux", "Backhaul TCPMux (SMUX)", "L4 Reverse", true, 3.0, true},
 		{"backhaul", "backhaul_rev", "Backhaul TCP Reverse", "L4 Reverse", true, 2.5, true},
 		{"backhaul", "backhaul_xtcpmux", "Backhaul XTCPMux (SMUX)", "L4 Reverse", true, 2.2, true},
@@ -1991,6 +2003,7 @@ func (s *Server) handleGenerateTunnel(w http.ResponseWriter, r *http.Request, _ 
 		models.TunnelTUIC:            8449,
 		models.TunnelShadowTLS:       8450,
 		models.TunnelPaqet:           8451,
+		models.TunnelRahbanStealth:   24443,
 	}
 	localEP := fmt.Sprintf("%s (%s)", srcIP, localPriv)
 	remoteEP := fmt.Sprintf("%s (%s)", dstIP, remotePriv)
@@ -3561,6 +3574,31 @@ func (s *Server) handleAgentBinary(w http.ResponseWriter, r *http.Request) {
 	data, err := os.ReadFile(binPath)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "agent binary not available on core"})
+		return
+	}
+	sum := sha256.Sum256(data)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Rahban-SHA256", hex.EncodeToString(sum[:]))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+// handleStealthBinary serves the rahban-stealth binary strictly over mTLS 1.3 to authenticated agents.
+func (s *Server) handleStealthBinary(w http.ResponseWriter, r *http.Request) {
+	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mTLS client certificate required"})
+		return
+	}
+	certCN := r.TLS.VerifiedChains[0][0].Subject.CommonName
+	srv, ok := s.engine.Store.GetServer(certCN)
+	if !ok || srv.MembershipState == models.MembershipRevoked || srv.MembershipState == models.MembershipRemoved {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "unauthorized agent"})
+		return
+	}
+	binPath := "/usr/local/bin/rahban-stealth"
+	data, err := os.ReadFile(binPath)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "rahban-stealth binary not available on core"})
 		return
 	}
 	sum := sha256.Sum256(data)

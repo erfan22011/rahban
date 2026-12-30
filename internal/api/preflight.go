@@ -102,6 +102,33 @@ func parsePortList(portsRaw, remoteEP string) ([]int, []string) {
 	return out, invalid
 }
 
+func localHostIPs() map[string]bool {
+	out := map[string]bool{"127.0.0.1": true, "::1": true}
+	if addrs, err := net.InterfaceAddrs(); err == nil {
+		for _, a := range addrs {
+			if ipNet, ok := a.(*net.IPNet); ok && ipNet.IP != nil {
+				out[ipNet.IP.String()] = true
+			}
+		}
+	}
+	return out
+}
+
+// pickRemoteProbeIP avoids pinging this Core host's own loopback IP.
+// If remoteIP is local and localIP is a different non-local IP, probe localIP instead.
+func pickRemoteProbeIP(localIP, remoteIP string) (targetIP string, swapped bool, sameHost bool) {
+	localIPs := localHostIPs()
+	remoteIsLocal := remoteIP == "" || localIPs[remoteIP]
+	localIsLocal := localIP == "" || localIPs[localIP]
+	if !remoteIsLocal {
+		return remoteIP, false, false
+	}
+	if !localIsLocal {
+		return localIP, true, false
+	}
+	return remoteIP, false, true
+}
+
 func runRealPreflight(ctx context.Context, localEP, remoteEP, ifaceName, portsRaw string, routes []string) PreflightReport {
 	rep := PreflightReport{
 		TestedAt:     time.Now().UTC(),
@@ -111,7 +138,8 @@ func runRealPreflight(ctx context.Context, localEP, remoteEP, ifaceName, portsRa
 
 	localIP := extractHostIP(localEP)
 	remoteIP := extractHostIP(remoteEP)
-	rep.TargetIP = remoteIP
+	probeIP, swapped, sameHost := pickRemoteProbeIP(localIP, remoteIP)
+	rep.TargetIP = probeIP
 	if localIP != "" {
 		rep.LocalGeo = LookupIPLocation(ctx, localIP)
 	}
@@ -163,14 +191,20 @@ func runRealPreflight(ctx context.Context, localEP, remoteEP, ifaceName, portsRa
 		}
 	}
 
-	// 4. Real ICMP ping probe to remote IP (strictly validated IP — zero shell injection)
-	if remoteIP != "" {
+	// 4. Real ICMP ping probe to REMOTE peer IP (never self-loopback!)
+	if sameHost {
+		rep.Checks = append(rep.Checks, PreflightCheck{
+			Name:   "Real ICMP Probe",
+			Status: "warn",
+			Detail: "loopback skipped (both endpoints point to this Core host — select two distinct servers)",
+		})
+	} else if probeIP != "" {
 		if pingBin, err := exec.LookPath("ping"); err == nil {
 			runCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 			defer cancel()
-			args := []string{"-c", "3", "-W", "2", remoteIP}
+			args := []string{"-c", "3", "-W", "2", probeIP}
 			if runtime.GOOS == "windows" {
-				args = []string{"-n", "3", "-w", "2000", remoteIP}
+				args = []string{"-n", "3", "-w", "2000", probeIP}
 			}
 			outBytes, _ := exec.CommandContext(runCtx, pingBin, args...).CombinedOutput()
 			out := string(outBytes)
@@ -181,6 +215,10 @@ func runRealPreflight(ctx context.Context, localEP, remoteEP, ifaceName, portsRa
 				}
 			}
 			rep.PacketLossPct = loss
+			dirLabel := "→ " + probeIP
+			if swapped {
+				dirLabel = "→ " + probeIP + " (peer)"
+			}
 			if m := pingRttRe.FindStringSubmatch(out); len(m) == 5 {
 				rep.MinRTTMs, _ = strconv.ParseFloat(m[1], 64)
 				rep.AvgRTTMs, _ = strconv.ParseFloat(m[2], 64)
@@ -196,13 +234,13 @@ func runRealPreflight(ctx context.Context, localEP, remoteEP, ifaceName, portsRa
 				rep.Checks = append(rep.Checks, PreflightCheck{
 					Name:   "Real ICMP Probe",
 					Status: status,
-					Detail: fmt.Sprintf("RTT avg %.2f ms (min %.2f / max %.2f / jitter %.2f) • loss %.1f%%", rep.AvgRTTMs, rep.MinRTTMs, rep.MaxRTTMs, rep.JitterMs, loss),
+					Detail: fmt.Sprintf("%s | RTT avg %.2f ms (min %.2f / max %.2f / jitter %.2f) • loss %.1f%%", dirLabel, rep.AvgRTTMs, rep.MinRTTMs, rep.MaxRTTMs, rep.JitterMs, loss),
 				})
 			} else if runtime.GOOS == "linux" {
 				rep.Checks = append(rep.Checks, PreflightCheck{
 					Name:   "Real ICMP Probe",
 					Status: "fail",
-					Detail: fmt.Sprintf("no ICMP reply from %s (loss %.0f%%)", remoteIP, loss),
+					Detail: fmt.Sprintf("no ICMP reply from %s (loss %.0f%%)", probeIP, loss),
 				})
 			}
 		}
@@ -221,19 +259,19 @@ func runRealPreflight(ctx context.Context, localEP, remoteEP, ifaceName, portsRa
 		rep.Checks = append(rep.Checks, PreflightCheck{
 			Name: "TCP Port Probe", Status: "warn", Detail: "پورت TCP مشخص نشده (پروتکل لایه ۳ مثل GRE/IPIP فقط از IP استفاده می‌کند)",
 		})
-	} else if len(ports) > 0 && remoteIP != "" {
+	} else if len(ports) > 0 && probeIP != "" && !sameHost {
 		for _, p := range ports {
-			addr := net.JoinHostPort(remoteIP, strconv.Itoa(p))
+			addr := net.JoinHostPort(probeIP, strconv.Itoa(p))
 			ok, rtt := agent.ProbeEndpoint(addr, 1500*time.Millisecond)
 			if ok {
 				rep.PortsChecked = append(rep.PortsChecked, fmt.Sprintf("%d:open(%.1fms)", p, rtt))
 				rep.Checks = append(rep.Checks, PreflightCheck{
-					Name: fmt.Sprintf("TCP Port %d", p), Status: "pass", Detail: fmt.Sprintf("OPEN (%.2f ms)", rtt),
+					Name: fmt.Sprintf("TCP Port %d", p), Status: "pass", Detail: fmt.Sprintf("%s OPEN (%.2f ms)", probeIP, rtt),
 				})
 			} else {
 				rep.PortsChecked = append(rep.PortsChecked, fmt.Sprintf("%d:closed", p))
 				rep.Checks = append(rep.Checks, PreflightCheck{
-					Name: fmt.Sprintf("TCP Port %d", p), Status: "warn", Detail: "not listening yet (normal before starting new tunnel service)",
+					Name: fmt.Sprintf("TCP Port %d", p), Status: "warn", Detail: fmt.Sprintf("%s not listening yet (normal before starting new tunnel service)", probeIP),
 				})
 			}
 		}

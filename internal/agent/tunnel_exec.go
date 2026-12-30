@@ -594,6 +594,79 @@ WantedBy=multi-user.target
 		}
 		return CommandResult{OK: true, Status: "succeeded", Output: "ssh forward active via " + unitName}
 
+	case "rahban_stealth":
+		bin := "/usr/local/bin/rahban-stealth"
+		idRaw := strings.TrimSpace(p["tunnel_id"])
+		if idRaw == "" {
+			idRaw = iface
+		}
+		if !safeIDRe.MatchString(idRaw) {
+			return CommandResult{Status: "failed", ErrText: "invalid rahban_stealth tunnel id"}
+		}
+		if _, err := os.Stat(bin); err != nil {
+			return CommandResult{Status: "failed", ErrText: "binary_missing: rahban-stealth not installed at " + bin}
+		}
+		side := strings.ToLower(strings.TrimSpace(p["side"]))
+		if side != "eu" {
+			side = "iran"
+		}
+		dirMode := strings.ToLower(strings.TrimSpace(p["dir"]))
+		if dirMode != "direct" && dirMode != "reverse" {
+			dirMode = "auto"
+		}
+		ipMode := strings.ToLower(strings.TrimSpace(p["ip_version"]))
+		if ipMode != "v4" && ipMode != "v6" {
+			ipMode = "dual"
+		}
+		poolNum, perr := strconv.Atoi(strings.TrimSpace(p["pool"]))
+		if perr != nil || poolNum < 1 || poolNum > 64 {
+			poolNum = 8
+		}
+		portNum, perr := strconv.Atoi(strings.TrimSpace(p["tunnel_port"]))
+		if perr != nil || portNum < 1 || portNum > 65535 {
+			portNum = 24443
+		}
+		psk := strings.TrimSpace(p["token"])
+		if psk == "" {
+			psk = "rahban-stealth-" + idRaw
+		}
+		target := ""
+		if ip := net.ParseIP(remoteIP); ip != nil {
+			target = net.JoinHostPort(ip.String(), strconv.Itoa(portNum))
+		}
+		args := fmt.Sprintf("-mode dual -side %s -dir %s -listen :%d -psk %s -ip %s -pool %d",
+			side, dirMode, portNum, psk, ipMode, poolNum)
+		if target != "" {
+			args += " -targets " + target
+		}
+		if fwd := strings.TrimSpace(p["fwd"]); fwd != "" {
+			args += " -fwd " + fwd
+		}
+		unitName := fmt.Sprintf("rahban-stealth-%s.service", idRaw)
+		unit := fmt.Sprintf(`[Unit]
+Description=Rahban-Stealth Dual-Mode Tunnel (%s)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%s %s
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+`, idRaw, bin, args)
+		if err := os.WriteFile(filepath.Join("/etc/systemd/system", unitName), []byte(unit), 0o644); err != nil {
+			return CommandResult{Status: "failed", ErrText: err.Error()}
+		}
+		_, _ = exec.CommandContext(rCtx, "systemctl", "daemon-reload").CombinedOutput()
+		if out, err := exec.CommandContext(rCtx, "systemctl", "enable", "--now", "--", unitName).CombinedOutput(); err != nil {
+			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
+		}
+		return CommandResult{OK: true, Status: "succeeded", Output: fmt.Sprintf("rahban-stealth active via %s (dir=%s, ip=%s, pool=%d)", unitName, dirMode, ipMode, poolNum)}
+
 	case "sarab", "paqet":
 		bin := "/usr/local/bin/" + tType
 		idRaw := strings.TrimSpace(p["tunnel_id"])
@@ -729,7 +802,7 @@ func execOSTunnelDelete(ctx context.Context, p map[string]string) CommandResult 
 		if err != nil && !strings.Contains(string(out), "not loaded") && !strings.Contains(string(out), "does not exist") {
 			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
 		}
-	case "frp", "ssh", "sarab", "paqet":
+	case "frp", "ssh", "sarab", "paqet", "rahban_stealth":
 		// STRICT SAFETY: only remove Rahban-managed units prefixed with rahban-.
 		idRaw := strings.TrimSpace(p["tunnel_id"])
 		if idRaw == "" {
@@ -741,6 +814,8 @@ func execOSTunnelDelete(ctx context.Context, p map[string]string) CommandResult 
 		var units []string
 		if tType == "frp" {
 			units = []string{"rahban-frps-" + idRaw + ".service", "rahban-frpc-" + idRaw + ".service"}
+		} else if tType == "rahban_stealth" {
+			units = []string{"rahban-stealth-" + idRaw + ".service"}
 		} else {
 			units = []string{fmt.Sprintf("rahban-%s-%s.service", tType, idRaw)}
 		}

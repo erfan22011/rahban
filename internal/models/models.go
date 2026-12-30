@@ -74,6 +74,7 @@ const (
 	TunnelWaterwall       TunnelType = "waterwall"
 	TunnelChisel          TunnelType = "chisel"
 	TunnelFRP             TunnelType = "frp"
+	TunnelRahbanStealth   TunnelType = "rahban_stealth"
 )
 
 // TunnelStatus defines verified operational health of a tunnel.
@@ -199,6 +200,8 @@ type Tunnel struct {
 	Priority        int          `json:"priority,omitempty"`       // Lower = higher failover priority
 	GREMode         string       `json:"gre_mode,omitempty"`       // raw_gre | kernel_fwd | frp_encrypted
 	IPVersion       string       `json:"ip_version,omitempty"`     // v4 | v6 | dual
+	StealthDir      string       `json:"stealth_dir,omitempty"`    // auto | direct | reverse (for rahban_stealth)
+	StealthPool     int          `json:"stealth_pool,omitempty"`   // connections per family (for rahban_stealth, default 8)
 	EnableUDP       *bool        `json:"enable_udp,omitempty"`     // Defaults to true (auto UDP forwarding/companion)
 	HTTP3Enabled    bool         `json:"http3_enabled,omitempty"`  // Ensure UDP 443 / QUIC path for Xray Reality
 	Disabled        bool         `json:"disabled"`
