@@ -3495,6 +3495,7 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 			_ = s.engine.Store.DeleteTunnel("local-svc-" + strings.TrimSuffix(t.InterfaceName, ".service"))
 			mergedIntoManaged := false
 			normIface := strings.TrimPrefix(strings.TrimSuffix(t.InterfaceName, ".service"), "rahban-bh-")
+			normIface = strings.TrimPrefix(normIface, "rahban-stealth-")
 			for _, m := range s.engine.Store.ListTunnels() {
 				if m.Discovered {
 					continue
@@ -3503,11 +3504,13 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				mIface := strings.TrimPrefix(strings.TrimSuffix(m.InterfaceName, ".service"), "rahban-bh-")
+				mIface = strings.TrimPrefix(mIface, "rahban-stealth-")
 				if m.InterfaceName == t.InterfaceName || (normIface != "" && mIface == normIface) {
 					m.LastVerified = time.Now().UTC()
 					if t.Status == models.TunnelHealthy || t.Status == models.TunnelDown {
 						m.Status = t.Status
 						m.LatencyMs = t.LatencyMs
+						m.JitterMs = t.JitterMs
 						m.PacketLossPct = t.PacketLossPct
 						if t.ThroughputMbps > 0 {
 							m.ThroughputMbps = t.ThroughputMbps

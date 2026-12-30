@@ -104,6 +104,8 @@ func ClassifyService(unitName string) (models.TunnelType, bool) {
 		return models.TunnelWireGuard, true
 	case strings.HasPrefix(u, "openvpn"):
 		return models.TunnelOpenVPN, true
+	case strings.HasPrefix(u, "rahban-stealth-"):
+		return models.TunnelRahbanStealth, true
 	case strings.HasPrefix(u, "backhaul-rev"), strings.HasPrefix(u, "bh-rev"):
 		return models.TunnelBackhaulRev, true
 	case strings.HasPrefix(u, "backhaul-tcpmux"), strings.HasPrefix(u, "bh-tcpmux"):
