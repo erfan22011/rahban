@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 
+	"sentinel/internal/arvancloud"
 	"sentinel/internal/backup"
 	"sentinel/internal/cloudflare"
 	"sentinel/internal/cluster"
@@ -40,6 +42,7 @@ type Engine struct {
 	Auth     *security.AuthManager
 	Backup   *backup.Manager
 	CF       *cloudflare.Client
+	Arvan    *arvancloud.Client
 	Failover *failover.Engine
 	Healing  *healing.Engine
 	LB       *lb.Manager
@@ -109,6 +112,7 @@ func NewEngine(cfg config.CoreConfig) (*Engine, error) {
 		Auth:       security.NewAuthManager(cfg.AdminToken, cfg.RateLimitPerMin, cfg.DevMode),
 		Backup:     bkp,
 		CF:         cloudflare.NewClient(enc),
+		Arvan:      arvancloud.NewClient(enc),
 		Failover:   failover.NewEngine(),
 		Healing:    healing.NewEngine(),
 		LB:         lb.NewManager(),
@@ -140,6 +144,19 @@ func NewEngine(cfg config.CoreConfig) (*Engine, error) {
 	}
 	if cfg.EnableSim {
 		sim.SeedDemoData(st, enc)
+	}
+	// Restore persisted notification, provider OOB, and 3X-UI configs so Core restarts never wipe them.
+	var nc notify.Config
+	if st.LoadExtraConfig("notify", &nc) {
+		e.notifyCfg = nc
+	}
+	var pc provider.Config
+	if st.LoadExtraConfig("provider", &pc) {
+		e.providerCfg = pc
+	}
+	var xc integrations.XUIConfig
+	if st.LoadExtraConfig("xui", &xc) {
+		e.xuiCfg = xc
 	}
 	return e, nil
 }
@@ -463,7 +480,28 @@ func (e *Engine) handleFailover(ctx context.Context, dec failover.Decision, fail
 		Simulated: failed.Simulated,
 	})
 
-	// Automatically switch linked Cloudflare DNS records, respecting per-record FallbackOrder,
+	// Enforce 10-minute DNS grace period (default 600s) before removing a server from DNS on transient outage.
+	graceSec := settings.Failover.DNSGraceSec
+	if graceSec <= 0 {
+		graceSec = 600
+	}
+	if !failed.Simulated && !failed.LastHeartbeat.IsZero() && time.Since(failed.LastHeartbeat) < time.Duration(graceSec)*time.Second {
+		// Still within DNS grace window; avoid flapping or premature removal.
+		// Only proceed immediately if Metrics explicitly report sustained unhealthy service + high fail count.
+		if failed.FailCount < settings.Failover.MinIndependentChecks*2 {
+			e.RecordEvent(models.Event{
+				Type:           "dns_grace_hold",
+				Severity:       "info",
+				ServerID:       failed.ID,
+				IdempotencyKey: "dnsgrace:" + failed.ID + ":" + time.Now().UTC().Format("200601021504"),
+				Message:        fmt.Sprintf("حفظ موقت سرور %s در DNS (دوره محافظت %d ثانیه برای جلوگیری از Split-brain/نوسان)", failed.Name, graceSec),
+				Actor:          "control-plane",
+			})
+			return
+		}
+	}
+
+	// Automatically switch linked Cloudflare / ArvanCloud DNS records, respecting per-record FallbackOrder,
 	// preserving primary tunnel ports, and flagging conflict_policy=pause_and_restore.
 	promotedAny := false
 	if settings.Failover.AutoSwitchCloudflare {
@@ -477,11 +515,11 @@ func (e *Engine) handleFailover(ctx context.Context, dec failover.Decision, fail
 			if !ok || !acc.Enabled {
 				continue
 			}
-			// Prefer record-specific PreferredTunnel when healthy; otherwise use best scored healthy tunnel
+			// Prefer record-specific PreferredTunnel when healthy and Rahban-managed (never touch discovered external tunnels).
 			chosenTun := bestTun
 			if rec.PreferredTunnel != "" {
 				for _, t := range e.Store.ListTunnels() {
-					if t.Status == models.TunnelHealthy && !t.Disabled &&
+					if !t.Discovered && t.Status == models.TunnelHealthy && !t.Disabled &&
 						(t.ID == rec.PreferredTunnel || string(t.Type) == rec.PreferredTunnel) {
 						chosenTun = t
 						break
@@ -519,14 +557,26 @@ func (e *Engine) handleFailover(ctx context.Context, dec failover.Decision, fail
 				})
 			}
 
-			res, err := e.CF.UpdateDNSRecord(ctx, acc, rec, chosenTarget.IP, rec.Proxied, "auto-failover from "+failed.Name)
+			res, err := e.UpdateDNSRecordAny(ctx, acc, rec, chosenTarget.IP, rec.Proxied, "auto-failover from "+failed.Name)
 			if err != nil {
+				// Encrypted mTLS DNS Relay fallback when direct access to Cloudflare/ArvanCloud fails.
+				if relayID, rerr := e.QueueEncryptedDNSRelay(acc, rec, chosenTarget.IP, rec.Proxied); rerr == nil {
+					e.RecordEvent(models.Event{
+						Type:     "dns_relay_queued",
+						Severity: "warning",
+						ServerID: relayID,
+						Message:  fmt.Sprintf("دسترسی مستقیم DNS برای %s قطع بود؛ درخواست رمزنگاری‌شده از طریق ایجنت متصل ارسال شد", rec.Name),
+						Details:  err.Error(),
+						Actor:    "dns-relay",
+					})
+					continue
+				}
 				e.RecordEvent(models.Event{
 					Type:     "cloudflare_error",
 					Severity: "error",
 					ServerID: failed.ID,
-					Message:  fmt.Sprintf("خطا در تعویض رکورد کلودفلر %s: %s", rec.Name, err.Error()),
-					Actor:    "cloudflare-manager",
+					Message:  fmt.Sprintf("خطا در تعویض رکورد DNS %s: %s", rec.Name, err.Error()),
+					Actor:    "dns-manager",
 				})
 				continue
 			}
@@ -580,7 +630,7 @@ func (e *Engine) handleAutoFailback(ctx context.Context, recovered *models.Serve
 			continue
 		}
 		prevActiveID := rec.ActiveServerID
-		res, err := e.CF.UpdateDNSRecord(ctx, acc, rec, recovered.IP, rec.Proxied, "auto-failback to healthy primary "+recovered.Name)
+		res, err := e.UpdateDNSRecordAny(ctx, acc, rec, recovered.IP, rec.Proxied, "auto-failback to healthy primary "+recovered.Name)
 		if err != nil {
 			continue
 		}
@@ -614,6 +664,100 @@ func (e *Engine) handleAutoFailback(ctx context.Context, recovered *models.Serve
 			Simulated: res.Simulated,
 		})
 	}
+}
+
+// UpdateDNSRecordAny dispatches DNS updates to either Cloudflare or ArvanCloud transparently.
+func (e *Engine) UpdateDNSRecordAny(ctx context.Context, acc *models.CloudflareAccount, rec *models.DNSRecord, newContent string, proxied bool, reason string) (cloudflare.SwitchResult, error) {
+	if strings.EqualFold(acc.Provider, "arvancloud") {
+		ares, err := e.Arvan.UpdateDNSRecord(ctx, acc, rec, newContent, proxied, reason)
+		if err != nil {
+			return cloudflare.SwitchResult{}, err
+		}
+		return cloudflare.SwitchResult{
+			RecordID:        ares.RecordID,
+			Name:            ares.Name,
+			PreviousContent: ares.PreviousContent,
+			NewContent:      ares.NewContent,
+			Proxied:         ares.Proxied,
+			Simulated:       ares.Simulated,
+			Message:         ares.Message,
+			SwitchedAt:      ares.SwitchedAt,
+		}, nil
+	}
+	return e.CF.UpdateDNSRecord(ctx, acc, rec, newContent, proxied, reason)
+}
+
+// QueueEncryptedDNSRelay sends a DNS update request encrypted over mTLS 1.3 through a healthy
+// connected agent when Core cannot reach Cloudflare/ArvanCloud directly.
+func (e *Engine) QueueEncryptedDNSRelay(acc *models.CloudflareAccount, rec *models.DNSRecord, newContent string, proxied bool) (string, error) {
+	if acc == nil || rec == nil || acc.DryRun || rec.CloudflareRecID == "" {
+		return "", fmt.Errorf("dns relay requires live account with record_id")
+	}
+	var relaySrv *models.Server
+	now := time.Now().UTC()
+	for _, s := range e.Store.ListServers() {
+		if s.Status == models.StatusHealthy || s.Status == models.StatusStandby || s.Status == models.StatusFailoverActive {
+			if !s.Simulated && !s.LastHeartbeat.IsZero() && now.Sub(s.LastHeartbeat) < 90*time.Second {
+				relaySrv = s
+				break
+			}
+		}
+	}
+	if relaySrv == nil {
+		return "", fmt.Errorf("no healthy connected agent available for DNS relay")
+	}
+	token, err := e.Encrypt.DecryptString(acc.TokenEncrypted)
+	if err != nil {
+		return "", err
+	}
+	var endpoint string
+	var body []byte
+	var authHeader string
+	if strings.EqualFold(acc.Provider, "arvancloud") {
+		endpoint = fmt.Sprintf("https://napi.arvancloud.ir/cdn/4.0/domains/%s/dns-records/%s", url.PathEscape(acc.Domain), url.PathEscape(rec.CloudflareRecID))
+		ttl := rec.TTL
+		if ttl < 120 {
+			ttl = 120
+		}
+		shortName := strings.TrimSuffix(rec.Name, "."+acc.Domain)
+		if shortName == acc.Domain || shortName == "" {
+			shortName = "@"
+		}
+		body, _ = json.Marshal(map[string]any{
+			"name":  shortName,
+			"type":  strings.ToLower(rec.Type),
+			"value": []map[string]any{{"ip": newContent}},
+			"ttl":   ttl,
+			"cloud": proxied,
+		})
+		authHeader = "Apikey " + token
+	} else {
+		endpoint = fmt.Sprintf("https://api.cloudflare.com/client/v4/zones/%s/dns_records/%s", url.PathEscape(acc.ZoneID), url.PathEscape(rec.CloudflareRecID))
+		ttl := rec.TTL
+		if ttl < 1 {
+			ttl = 60
+		}
+		body, _ = json.Marshal(map[string]any{
+			"type":    rec.Type,
+			"name":    rec.Name,
+			"content": newContent,
+			"ttl":     ttl,
+			"proxied": proxied,
+		})
+		authHeader = "Bearer " + token
+	}
+	cid := security.NewID("cmd")
+	_ = e.Store.UpsertCommand(&models.AgentCommand{
+		ID: cid, ServerID: relaySrv.ID, Action: "dns_relay_request",
+		Params: map[string]string{
+			"endpoint": endpoint,
+			"method":   "PUT",
+			"auth":     authHeader,
+			"body":     string(body),
+		},
+		Status: "pending", CreatedAt: now, UpdatedAt: now,
+	})
+	return relaySrv.ID, nil
 }
 
 func (e *Engine) pickFallbackForRecord(rec *models.DNSRecord, excludeID string, defaultTarget *models.Server) *models.Server {
@@ -957,8 +1101,9 @@ func (e *Engine) GetNotifyConfig() notify.Config {
 
 func (e *Engine) SetNotifyConfig(cfg notify.Config) {
 	e.notifyMu.Lock()
-	defer e.notifyMu.Unlock()
 	e.notifyCfg = cfg
+	e.notifyMu.Unlock()
+	_ = e.Store.SaveExtraConfig("notify", cfg)
 }
 
 func (e *Engine) GetProviderConfig() provider.Config {
@@ -969,8 +1114,9 @@ func (e *Engine) GetProviderConfig() provider.Config {
 
 func (e *Engine) SetProviderConfig(cfg provider.Config) {
 	e.providerMu.Lock()
-	defer e.providerMu.Unlock()
 	e.providerCfg = cfg
+	e.providerMu.Unlock()
+	_ = e.Store.SaveExtraConfig("provider", cfg)
 }
 
 func (e *Engine) GetXUIConfig() integrations.XUIConfig {
@@ -981,8 +1127,9 @@ func (e *Engine) GetXUIConfig() integrations.XUIConfig {
 
 func (e *Engine) SetXUIConfig(cfg integrations.XUIConfig) {
 	e.xuiMu.Lock()
-	defer e.xuiMu.Unlock()
 	e.xuiCfg = cfg
+	e.xuiMu.Unlock()
+	_ = e.Store.SaveExtraConfig("xui", cfg)
 }
 
 func (e *Engine) RecordAudit(actor, role, action, target, outcome, details, ip string) {

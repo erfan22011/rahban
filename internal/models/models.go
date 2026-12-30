@@ -36,7 +36,10 @@ const (
 	TunnelIPX             TunnelType = "ipx"
 	TunnelStealthTLS      TunnelType = "stealth_tls"
 	TunnelGRE             TunnelType = "gre"
+	TunnelGRE6            TunnelType = "gre6"
+	TunnelGRELink         TunnelType = "gre_link"
 	TunnelIPIP            TunnelType = "ipip"
+	TunnelSIT             TunnelType = "sit"
 	TunnelVXLAN           TunnelType = "vxlan"
 	TunnelOpenVPN         TunnelType = "openvpn"
 	TunnelSSH             TunnelType = "ssh"
@@ -194,6 +197,10 @@ type Tunnel struct {
 	Ports           string       `json:"ports,omitempty"`          // Shared config/inbound ports (may match standby tunnels)
 	FailoverGroup   string       `json:"failover_group,omitempty"` // Logical group for primary/standby auto-failover
 	Priority        int          `json:"priority,omitempty"`       // Lower = higher failover priority
+	GREMode         string       `json:"gre_mode,omitempty"`       // raw_gre | kernel_fwd | frp_encrypted
+	IPVersion       string       `json:"ip_version,omitempty"`     // v4 | v6 | dual
+	EnableUDP       *bool        `json:"enable_udp,omitempty"`     // Defaults to true (auto UDP forwarding/companion)
+	HTTP3Enabled    bool         `json:"http3_enabled,omitempty"`  // Ensure UDP 443 / QUIC path for Xray Reality
 	Disabled        bool         `json:"disabled"`
 	Status          TunnelStatus `json:"status"`
 	IsPrimary       bool         `json:"is_primary"`
@@ -223,7 +230,8 @@ type FailoverPolicy struct {
 	MaxLatencyMs        float64 `json:"max_latency_ms"`
 	MaxPacketLossPct     float64 `json:"max_packet_loss_percent"`
 	AutoSwitchCloudflare bool    `json:"auto_switch_cloudflare"`
-	MeshRotationEnabled  bool    `json:"mesh_rotation_enabled"` // Optional Iran<->Foreign rotating failover (default OFF)
+	DNSGraceSec          int     `json:"dns_grace_sec,omitempty"` // Retain server in DNS up to N sec (default 600 = 10m) before failover
+	MeshRotationEnabled  bool    `json:"mesh_rotation_enabled"`   // Optional Iran<->Foreign rotating failover (default OFF)
 }
 
 // RecoveryPolicy configures self-healing and circuit breaker safety.
@@ -240,6 +248,7 @@ type RecoveryPolicy struct {
 // TokenEncrypted is never serialized to JSON API responses.
 type CloudflareAccount struct {
 	ID             string    `json:"id"`
+	Provider       string    `json:"provider,omitempty"` // cloudflare (default) | arvancloud
 	Name           string    `json:"name"`
 	ZoneID         string    `json:"zone_id"`
 	Domain         string    `json:"domain"`
@@ -262,6 +271,7 @@ type DNSRecord struct {
 	Content          string    `json:"content"`
 	PreviousContent  string    `json:"previous_content,omitempty"`
 	TTL              int       `json:"ttl"`
+	Weight           int       `json:"weight,omitempty"` // Real DNS failover weight (default 100)
 	Proxied          bool      `json:"proxied"`
 	PreviousProxied  bool      `json:"previous_proxied"`
 	PrimaryServerID  string    `json:"primary_server_id,omitempty"`

@@ -143,11 +143,13 @@ func (s *Server) registerRoutes(staticDir string) {
 	s.mux.HandleFunc("POST /api/v1/integrations/xui/detect", s.authed(security.RoleOperator, s.handleDetectXUI))
 	s.mux.HandleFunc("GET /api/v1/integrations/xui/inbounds", s.authed(security.RoleViewer, s.handleXUIInbounds))
 
-	// Cloudflare DNS
+	// Cloudflare & ArvanCloud DNS
 	s.mux.HandleFunc("GET /api/v1/cloudflare/accounts", s.authed(security.RoleViewer, s.handleListCFAccounts))
 	s.mux.HandleFunc("POST /api/v1/cloudflare/accounts", s.authed(security.RoleAdmin, s.handleAddCFAccount))
+	s.mux.HandleFunc("DELETE /api/v1/cloudflare/accounts/{id}", s.authed(security.RoleAdmin, s.handleDeleteCFAccount))
 	s.mux.HandleFunc("GET /api/v1/cloudflare/records", s.authed(security.RoleViewer, s.handleListDNSRecords))
 	s.mux.HandleFunc("POST /api/v1/cloudflare/records", s.authed(security.RoleAdmin, s.handleAddDNSRecord))
+	s.mux.HandleFunc("DELETE /api/v1/cloudflare/records/{id}", s.authed(security.RoleAdmin, s.handleDeleteDNSRecord))
 	s.mux.HandleFunc("POST /api/v1/cloudflare/records/{id}/switch", s.authed(security.RoleOperator, s.handleSwitchDNSRecord))
 	s.mux.HandleFunc("POST /api/v1/cloudflare/records/{id}/rollback", s.authed(security.RoleOperator, s.handleRollbackDNSRecord))
 
@@ -183,6 +185,7 @@ func (s *Server) registerRoutes(staticDir string) {
 	// Phase 1 Unified Infrastructure Foundation: Cluster & Self-Healing Status
 	s.mux.HandleFunc("GET /api/v1/cluster", s.authed(security.RoleViewer, s.handleGetCluster))
 	s.mux.HandleFunc("POST /api/v1/cluster", s.authed(security.RoleAdmin, s.handleUpdateCluster))
+	s.mux.HandleFunc("POST /api/v1/cluster/sync-all", s.authed(security.RoleAdmin, s.handleClusterSyncAll))
 	s.mux.HandleFunc("POST /api/v1/cluster/nodes/{id}/{action}", s.authed(security.RoleAdmin, s.handleClusterNodeAction))
 	s.mux.HandleFunc("GET /api/v1/healing/status", s.authed(security.RoleViewer, s.handleGetHealingStatus))
 
@@ -584,9 +587,9 @@ func (s *Server) handleDeleteServer(w http.ResponseWriter, r *http.Request, p se
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	// Clean up orphaned tunnels owned by the deleted server so they don't keep triggering recovery.
+	// Clean up orphaned tunnels referencing the deleted server so they don't keep triggering recovery.
 	for _, t := range s.engine.Store.ListTunnels() {
-		if t.SourceServerID == id {
+		if t.SourceServerID == id || t.TargetServerID == id {
 			_ = s.engine.Store.DeleteTunnel(t.ID)
 		}
 	}
@@ -831,6 +834,10 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 		} else {
 			bhID = "bh1"
 		}
+		acceptUDP := "true"
+		if t.EnableUDP != nil && !*t.EnableUDP {
+			acceptUDP = "false"
+		}
 		baseParams := map[string]string{
 			"engine":      "backhaul-ir_spoof",
 			"tunnel_id":   bhID,
@@ -841,6 +848,7 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 			"ports":       t.Ports,
 			"server_ip":   serverIP,
 			"token":       tok,
+			"accept_udp":  acceptUDP,
 		}
 		// Backhaul server role (Iran node for IR<->EU pairs)
 		if bhServerID != "" {
@@ -920,6 +928,8 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 		"tunnel_port":     fmt.Sprintf("%d", t.TunnelPort),
 		"ports":           t.Ports,
 		"enable_fwd":      srcEnableFwd,
+		"gre_mode":        t.GREMode,
+		"http3":           fmt.Sprintf("%t", t.HTTP3Enabled),
 	}
 	if srcCIDR != "" {
 		baseParams["tunnel_cidr"] = srcCIDR
@@ -928,7 +938,8 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 		baseParams["peer_inner_ip"] = strings.SplitN(dstCIDR, "/", 2)[0]
 	}
 	// Assign a deterministic GRE key so multiple managed GRE tunnels can coexist between the same IP pair on Linux.
-	if strings.EqualFold(string(t.Type), "gre") && t.InterfaceName != "" {
+	tLowG := strings.ToLower(string(t.Type))
+	if (tLowG == "gre" || tLowG == "gre6" || tLowG == "gre_link") && t.InterfaceName != "" {
 		baseParams["gre_key"] = healing.DeterministicGREKey(t.InterfaceName)
 	}
 	if t.SourceServerID != "" {
@@ -939,10 +950,10 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 		})
 		cmdIDs = append(cmdIDs, cid)
 	}
-	// Automatically deploy the mirrored peer side for point-to-point kernel tunnels (gre, ipip, vxlan)
+	// Automatically deploy the mirrored peer side for point-to-point kernel tunnels (gre, gre6, gre_link, ipip, sit, vxlan)
 	if t.TargetServerID != "" && t.TargetServerID != t.SourceServerID {
 		tLower := strings.ToLower(string(t.Type))
-		if tLower == "gre" || tLower == "ipip" || tLower == "vxlan" {
+		if tLower == "gre" || tLower == "gre6" || tLower == "gre_link" || tLower == "ipip" || tLower == "sit" || tLower == "vxlan" {
 			peerParams := make(map[string]string, len(baseParams))
 			for k, v := range baseParams {
 				peerParams[k] = v
@@ -1254,17 +1265,48 @@ func (s *Server) handleHealTunnel(w http.ResponseWriter, r *http.Request, p secu
 	_, _ = s.engine.Backup.CreateSnapshot(t.SourceServerID, "tunnel", "pre-heal "+t.InterfaceName, snap)
 	action, svc := tunnel.RecoveryCommandForTunnel(*t)
 	now := time.Now().UTC()
+	srcCIDR, dstCIDR := "", ""
+	if len(t.RoutingDeps) > 0 && strings.TrimSpace(t.RoutingDeps[0]) != "" {
+		srcCIDR, dstCIDR = pairTunnelCIDRs(strings.TrimSpace(t.RoutingDeps[0]))
+	}
+	srcEP, dstEP := t.LocalEndpoint, t.RemoteEndpoint
+	srcSrv, srcHas := s.engine.Store.GetServer(t.SourceServerID)
+	dstSrv, dstHas := s.engine.Store.GetServer(t.TargetServerID)
+	if srcHas && srcSrv.IP != "" && dstHas && dstSrv.IP != "" && t.TargetServerID != t.SourceServerID {
+		srcEP = srcSrv.IP
+		dstEP = dstSrv.IP
+	}
+	enableFwd := "false"
+	if strings.TrimSpace(t.Ports) != "" && srcCIDR != "" && dstCIDR != "" {
+		enableFwd = "true"
+	}
+	params := map[string]string{
+		"rahban_id":       t.ID,
+		"service":         svc,
+		"tunnel_type":     string(t.Type),
+		"interface_name":  t.InterfaceName,
+		"local_endpoint":  srcEP,
+		"remote_endpoint": dstEP,
+		"ports":           t.Ports,
+		"tunnel_port":     strconv.Itoa(t.TunnelPort),
+		"enable_fwd":      enableFwd,
+		"gre_mode":        t.GREMode,
+		"http3":           fmt.Sprintf("%t", t.HTTP3Enabled),
+	}
+	if srcCIDR != "" {
+		params["tunnel_cidr"] = srcCIDR
+	}
+	if dstCIDR != "" {
+		params["peer_inner_ip"] = strings.SplitN(dstCIDR, "/", 2)[0]
+	}
+	tLow := strings.ToLower(string(t.Type))
+	if (tLow == "gre" || tLow == "gre6" || tLow == "gre_link") && t.InterfaceName != "" {
+		params["gre_key"] = healing.DeterministicGREKey(t.InterfaceName)
+	}
 	cid := security.NewID("cmd")
 	_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
 		ID: cid, ServerID: t.SourceServerID, Action: action,
-		Params: map[string]string{
-			"rahban_id":       t.ID,
-			"service":         svc,
-			"tunnel_type":     string(t.Type),
-			"interface_name":  t.InterfaceName,
-			"local_endpoint":  t.LocalEndpoint,
-			"remote_endpoint": t.RemoteEndpoint,
-		},
+		Params: params,
 		Status: "pending", CreatedAt: now, UpdatedAt: now,
 	})
 	t.LastVerified = now
@@ -1326,16 +1368,21 @@ func (s *Server) handleActivateTunnel(w http.ResponseWriter, r *http.Request, p 
 			_ = s.engine.Store.UpsertTunnel(t)
 		}
 	}
+	// Dispatch real OS route/forwarding activation so Primary switch is real, not JSON-only.
+	cmdIDs := s.dispatchTunnelDeploy(target, "tunnel_update")
 	s.engine.RecordEvent(models.Event{
 		Type: "tunnel_switched", Severity: "info", TunnelID: target.ID, ServerID: target.SourceServerID,
-		Message:   "مسیر اصلی به‌صورت دستی به تانل " + target.Name + " تغییر یافت",
+		Message:   fmt.Sprintf("مسیر اصلی به تانل %s منتقل و در صف اعمال واقعی (%d دستور) قرار گرفت", target.Name, len(cmdIDs)),
 		Actor:     p.Name,
 		Simulated: target.Simulated,
 	})
-	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_activate", target.ID, "ok", target.Name, r.RemoteAddr)
+	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_activate", target.ID, "ok", fmt.Sprintf("%s cmds=%d", target.Name, len(cmdIDs)), r.RemoteAddr)
 	s.engine.BroadcastState()
 	updated, _ := s.engine.Store.GetTunnel(id)
-	writeJSON(w, http.StatusOK, updated)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tunnel":      updated,
+		"command_ids": cmdIDs,
+	})
 }
 
 func (s *Server) handleToggleTunnel(w http.ResponseWriter, r *http.Request, p security.Principal) {
@@ -1363,8 +1410,8 @@ func (s *Server) handleToggleTunnel(w http.ResponseWriter, r *http.Request, p se
 	action := "restored"
 	if in.Disabled {
 		action = "paused"
+		now := time.Now().UTC()
 		if backhaul.MapTunnelType(string(t.Type)) != "" {
-			now := time.Now().UTC()
 			bhID := strings.TrimPrefix(strings.TrimSuffix(t.InterfaceName, ".service"), "rahban-bh-")
 			if bhID == "" {
 				bhID = t.ID
@@ -1376,6 +1423,18 @@ func (s *Server) handleToggleTunnel(w http.ResponseWriter, r *http.Request, p se
 				_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
 					ID: security.NewID("cmd"), ServerID: sid, Action: "backhaul_stop",
 					Params: map[string]string{"tunnel_id": bhID, "rahban_id": t.ID},
+					Status: "pending", CreatedAt: now, UpdatedAt: now,
+				})
+			}
+		} else if t.InterfaceName != "" {
+			// Actually tear down non-Backhaul OS tunnels (GRE/GRE6/IPIP/VXLAN/WG/OpenVPN) when paused.
+			for _, sid := range []string{t.SourceServerID, t.TargetServerID} {
+				if sid == "" {
+					continue
+				}
+				_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
+					ID: security.NewID("cmd"), ServerID: sid, Action: "tunnel_delete",
+					Params: map[string]string{"tunnel_type": string(t.Type), "interface_name": t.InterfaceName, "rahban_id": t.ID},
 					Status: "pending", CreatedAt: now, UpdatedAt: now,
 				})
 			}
@@ -2359,6 +2418,7 @@ func (s *Server) handleListCFAccounts(w http.ResponseWriter, _ *http.Request, _ 
 
 func (s *Server) handleAddCFAccount(w http.ResponseWriter, r *http.Request, p security.Principal) {
 	var in struct {
+		Provider string `json:"provider"` // cloudflare | arvancloud
 		Name     string `json:"name"`
 		ZoneID   string `json:"zone_id"`
 		Domain   string `json:"domain"`
@@ -2369,8 +2429,12 @@ func (s *Server) handleAddCFAccount(w http.ResponseWriter, r *http.Request, p se
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
 	}
-	if in.ZoneID == "" || in.APIToken == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "zone_id and api_token are required"})
+	prov := strings.ToLower(strings.TrimSpace(in.Provider))
+	if prov != "arvancloud" {
+		prov = "cloudflare"
+	}
+	if in.APIToken == "" || (prov == "cloudflare" && in.ZoneID == "") || (prov == "arvancloud" && in.Domain == "") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "api_token and zone_id (Cloudflare) or domain (ArvanCloud) are required"})
 		return
 	}
 	encTok, err := s.engine.Encrypt.EncryptString(in.APIToken)
@@ -2379,7 +2443,8 @@ func (s *Server) handleAddCFAccount(w http.ResponseWriter, r *http.Request, p se
 		return
 	}
 	acc := &models.CloudflareAccount{
-		ID:             security.NewID("cf"),
+		ID:             security.NewID(map[bool]string{true: "arvan", false: "cf"}[prov == "arvancloud"]),
+		Provider:       prov,
 		Name:           in.Name,
 		ZoneID:         in.ZoneID,
 		Domain:         in.Domain,
@@ -2393,8 +2458,36 @@ func (s *Server) handleAddCFAccount(w http.ResponseWriter, r *http.Request, p se
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	s.engine.RecordAudit(p.Name, string(p.Role), "cloudflare_account_add", acc.ID, "ok", acc.Domain, r.RemoteAddr)
+	s.engine.RecordAudit(p.Name, string(p.Role), "dns_account_add", acc.ID, "ok", prov+":"+acc.Domain, r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, acc)
+}
+
+func (s *Server) handleDeleteCFAccount(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	id := r.PathValue("id")
+	if _, ok := s.engine.Store.GetCloudflareAccount(id); !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "dns account not found"})
+		return
+	}
+	if err := s.engine.Store.DeleteCloudflareAccount(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "dns_account_delete", id, "ok", "deleted", r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleDeleteDNSRecord(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	id := r.PathValue("id")
+	if _, ok := s.engine.Store.GetDNSRecord(id); !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "dns record not found"})
+		return
+	}
+	if err := s.engine.Store.DeleteDNSRecord(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "dns_record_delete", id, "ok", "deleted", r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
 func (s *Server) handleListDNSRecords(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
@@ -2459,8 +2552,16 @@ func (s *Server) handleSwitchDNSRecord(w http.ResponseWriter, r *http.Request, p
 	snap, _ := json.Marshal(rec)
 	_, _ = s.engine.Backup.CreateSnapshot("cloudflare", "dns", "pre-switch "+rec.Name, snap)
 
-	res, err := s.engine.CF.UpdateDNSRecord(r.Context(), acc, rec, in.NewContent, proxied, in.Reason)
+	res, err := s.engine.UpdateDNSRecordAny(r.Context(), acc, rec, in.NewContent, proxied, in.Reason)
 	if err != nil {
+		if relaySrvID, rerr := s.engine.QueueEncryptedDNSRelay(acc, rec, in.NewContent, proxied); rerr == nil {
+			writeJSON(w, http.StatusAccepted, map[string]any{
+				"status":       "relayed",
+				"relay_server": relaySrvID,
+				"message":      "دسترسی مستقیم قطع بود؛ درخواست رمزنگاری‌شده DNS از طریق ایجنت متصل ارسال شد.",
+			})
+			return
+		}
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
@@ -2488,7 +2589,11 @@ func (s *Server) handleRollbackDNSRecord(w http.ResponseWriter, r *http.Request,
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "cloudflare account not found"})
 		return
 	}
-	res, err := s.engine.CF.RollbackDNSRecord(r.Context(), acc, rec)
+	if rec.PreviousContent == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no previous DNS content recorded for rollback"})
+		return
+	}
+	res, err := s.engine.UpdateDNSRecordAny(r.Context(), acc, rec, rec.PreviousContent, rec.PreviousProxied, "rollback")
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -2852,25 +2957,26 @@ func (s *Server) handleBootstrapProvision(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	// Step 6: Register node in Core inventory
-	now := time.Now().UTC()
+	// Step 6: Register node in Core inventory (never persist fake nodes in Dry-Run mode)
 	region := bootstrap.RegionLabel(req.Location)
-	srv := &models.Server{
-		ID: security.NewID("srv"), Name: req.Name, IP: req.IP, SSHPort: req.SSHPort,
-		Role: models.ServerRole(req.Role), Status: models.StatusUnknown,
-		OS: disc.OS, CPUCores: disc.CPUCores, RAMMB: disc.RAMMB, DiskGB: disc.DiskGB,
-		Region: region, Simulated: req.DryRun,
-		CreatedAt: now, UpdatedAt: now, LastStateChange: now,
+	if !req.DryRun {
+		now := time.Now().UTC()
+		srv := &models.Server{
+			ID: security.NewID("srv"), Name: req.Name, IP: req.IP, SSHPort: req.SSHPort,
+			Role: models.ServerRole(req.Role), Status: models.StatusUnknown,
+			OS: disc.OS, CPUCores: disc.CPUCores, RAMMB: disc.RAMMB, DiskGB: disc.DiskGB,
+			Region: region, Simulated: false,
+			CreatedAt: now, UpdatedAt: now, LastStateChange: now,
+		}
+		_ = s.engine.Store.UpsertServer(srv)
+		s.engine.RecordAudit(p.Name, string(p.Role), "bootstrap_provision", srv.ID, "ok", region+" / "+req.Role, r.RemoteAddr)
+		s.engine.RecordEvent(models.Event{
+			Type: "server_provisioned", Severity: "info", ServerID: srv.ID,
+			Message: "سرور جدید در ویزارد خودکار ثبت شد: " + srv.Name + " (" + region + ")",
+			Actor:   p.Name,
+		})
+		s.engine.BroadcastState()
 	}
-	_ = s.engine.Store.UpsertServer(srv)
-	s.engine.RecordAudit(p.Name, string(p.Role), "bootstrap_provision", srv.ID, "ok", region+" / "+req.Role, r.RemoteAddr)
-	s.engine.RecordEvent(models.Event{
-		Type: "server_provisioned", Severity: "info", ServerID: srv.ID,
-		Message:   "سرور جدید در ویزارد خودکار ثبت شد: " + srv.Name + " (" + region + ")",
-		Actor:     p.Name,
-		Simulated: req.DryRun,
-	})
-	s.engine.BroadcastState()
 
 	writeJSON(w, http.StatusCreated, bootstrap.ProvisionResult{
 		Location:        req.Location,
@@ -3351,6 +3457,9 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 						m.Status = t.Status
 						m.LatencyMs = t.LatencyMs
 						m.PacketLossPct = t.PacketLossPct
+						if t.ThroughputMbps > 0 {
+							m.ThroughputMbps = t.ThroughputMbps
+						}
 						m.FailureReason = t.FailureReason
 						m.Score = tunnel.ScorePath(m)
 					}
@@ -3417,7 +3526,8 @@ func (s *Server) handleListCommands(w http.ResponseWriter, _ *http.Request, _ se
 			for k, v := range c.Params {
 				kl := strings.ToLower(k)
 				if strings.Contains(kl, "token") || strings.Contains(kl, "password") || strings.Contains(kl, "secret") ||
-					strings.Contains(kl, "psk") || strings.Contains(kl, "private_key") || strings.Contains(kl, "api_key") {
+					strings.Contains(kl, "psk") || strings.Contains(kl, "private_key") || strings.Contains(kl, "api_key") ||
+					kl == "auth" || kl == "authorization" {
 					p[k] = security.MaskSecret(v)
 				} else {
 					p[k] = v
@@ -3599,6 +3709,50 @@ func (s *Server) handleAgentCommandResult(w http.ResponseWriter, r *http.Request
 	})
 	s.engine.BroadcastState()
 	writeJSON(w, http.StatusOK, map[string]string{"status": "recorded"})
+}
+
+// handleClusterSyncAll performs one-click sync across all healthy servers (Multi-Iran -> Foreign).
+// SAFETY INVARIANT: strictly ONLY syncs Rahban-managed tunnels (!t.Discovered && !t.Disabled).
+// Never modifies, deletes, or interferes with pre-existing/external tunnels or services on any server.
+func (s *Server) handleClusterSyncAll(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	allTuns := s.engine.Store.ListTunnels()
+	syncedTunnels := 0
+	var cmdIDs []string
+	for _, t := range allTuns {
+		if t.Discovered || t.Disabled {
+			continue // STRICT SAFETY: never touch pre-existing/external tunnels
+		}
+		ids := s.dispatchTunnelDeploy(t, "tunnel_update")
+		cmdIDs = append(cmdIDs, ids...)
+		syncedTunnels++
+	}
+	now := time.Now().UTC()
+	for _, srv := range s.engine.Store.ListServers() {
+		if srv.Maintenance || srv.Isolated || srv.MembershipState == models.MembershipRemoved || srv.MembershipState == models.MembershipRevoked {
+			continue
+		}
+		cid := security.NewID("cmd")
+		_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
+			ID: cid, ServerID: srv.ID, Action: "discover",
+			Params: map[string]string{}, Status: "pending", CreatedAt: now, UpdatedAt: now,
+		})
+		cmdIDs = append(cmdIDs, cid)
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "cluster_sync_all", "global", "ok", fmt.Sprintf("managed_tunnels=%d cmds=%d", syncedTunnels, len(cmdIDs)), r.RemoteAddr)
+	s.engine.RecordEvent(models.Event{
+		Type:     "cluster_sync_all",
+		Severity: "info",
+		Message:  fmt.Sprintf("همگام‌سازی یک‌کلیک انجام شد: %d تانل مدیریت‌شده راهبان (%d دستور) صف‌بندی شد — تانل‌های قبلی/خارجی دست‌نخورده ماندند", syncedTunnels, len(cmdIDs)),
+		Actor:    p.Name,
+	})
+	s.engine.BroadcastState()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":          "queued",
+		"managed_tunnels": syncedTunnels,
+		"commands_queued": len(cmdIDs),
+		"command_ids":     cmdIDs,
+		"safety_note":     "pre-existing/discovered tunnels were strictly untouched",
+	})
 }
 
 func (s *Server) handleDiscoverLocalTunnels(w http.ResponseWriter, _ *http.Request, p security.Principal) {

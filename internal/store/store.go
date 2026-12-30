@@ -35,6 +35,7 @@ type SnapshotState struct {
 	CloudflareSecrets  map[string]string                    `json:"cloudflare_secrets,omitempty"`
 	Cluster            *models.ClusterState                 `json:"cluster,omitempty"`
 	Settings           models.Settings                      `json:"settings"`
+	ExtraConfigs       map[string]json.RawMessage           `json:"extra_configs,omitempty"` // Persisted encrypted notify/provider/xui configs
 }
 
 // Store provides thread-safe atomic CRUD operations with dirty batching.
@@ -59,6 +60,7 @@ func DefaultSettings() models.Settings {
 			MaxLatencyMs:         250,
 			MaxPacketLossPct:     15,
 			AutoSwitchCloudflare: true,
+			DNSGraceSec:          600, // Retain server in DNS up to 10 minutes on transient outage/panel restart
 		},
 		Recovery: models.RecoveryPolicy{
 			Enabled:              true,
@@ -475,6 +477,13 @@ func (s *Store) GetDNSRecord(id string) (*models.DNSRecord, bool) {
 	return &cp, true
 }
 
+func (s *Store) DeleteDNSRecord(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.state.DNSRecords, id)
+	return s.saveLocked()
+}
+
 func (s *Store) ListDNSRecords() []*models.DNSRecord {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -560,6 +569,13 @@ func (s *Store) ClaimPendingCommands(serverID string) []*models.AgentCommand {
 			out = append(out, cloneCommand(c))
 		}
 	}
+	// Deterministic FIFO ordering so delete/stop always precedes create/update on the Agent.
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.Before(out[j].CreatedAt)
+		}
+		return out[i].ID < out[j].ID
+	})
 	if len(claimed) > 0 {
 		if err := s.saveLocked(); err != nil {
 			for _, p := range claimed {
@@ -709,6 +725,32 @@ func (s *Store) SaveSettings(st models.Settings) error {
 	defer s.mu.Unlock()
 	s.state.Settings = st
 	return s.saveLocked()
+}
+
+// SaveExtraConfig persists an opaque JSON config blob (e.g. notify/provider/xui) atomically.
+func (s *Store) SaveExtraConfig(key string, val any) error {
+	raw, err := json.Marshal(val)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.ExtraConfigs == nil {
+		s.state.ExtraConfigs = make(map[string]json.RawMessage)
+	}
+	s.state.ExtraConfigs[key] = raw
+	return s.saveLocked()
+}
+
+// LoadExtraConfig hydrates a previously persisted JSON config blob into out.
+func (s *Store) LoadExtraConfig(key string, out any) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	raw, ok := s.state.ExtraConfigs[key]
+	if !ok || len(raw) == 0 {
+		return false
+	}
+	return json.Unmarshal(raw, out) == nil
 }
 
 func (s *Store) GetCluster() models.ClusterState {

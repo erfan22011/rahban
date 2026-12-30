@@ -28,6 +28,7 @@ var validIDRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
 // ValidTransports enumerates every transport & IPX profile supported by backhaul-ir_spoof 0.1.0.
 var ValidTransports = map[string]bool{
 	"tcp":      true,
+	"udp":      true,
 	"tcpmux":   true,
 	"xtcpmux":  true,
 	"ws":       true,
@@ -65,6 +66,8 @@ func MapTunnelType(tunnelType string) string {
 	switch t {
 	case "backhaul", "backhaul_rev", "backhaul_tcp", "tcp":
 		return "tcp"
+	case "backhaul_udp", "udp":
+		return "udp"
 	case "backhaul_tcpmux", "tcpmux":
 		return "tcpmux"
 	case "backhaul_xtcpmux", "xtcpmux":
@@ -343,22 +346,24 @@ mux_streambuffer = 2097152
 	portsForwarder := ""
 	clientPoolLine := "\nconnection_pool = 8"
 	if tr == "tun" {
+		oct := ipxSubnetOctet(id)
+		iface := shortTunIface(id)
 		tunServerBlock = fmt.Sprintf(`
 [tun]
 encapsulation = "tcp"
-name = "bh-%s"
-local_addr = "10.200.0.1/30"
-remote_addr = "10.200.0.2/30"
-mtu = 1500
-`, id)
+name = %q
+local_addr = "10.200.%d.1/30"
+remote_addr = "10.200.%d.2/30"
+mtu = 1400
+`, iface, oct, oct)
 		tunClientBlock = fmt.Sprintf(`
 [tun]
 encapsulation = "tcp"
-name = "bh-%s"
-local_addr = "10.200.0.2/30"
-remote_addr = "10.200.0.1/30"
-mtu = 1500
-`, id)
+name = %q
+local_addr = "10.200.%d.2/30"
+remote_addr = "10.200.%d.1/30"
+mtu = 1400
+`, iface, oct, oct)
 		portsForwarder = "\nforwarder = \"backhaul\""
 		clientPoolLine = ""
 	}
@@ -469,6 +474,48 @@ WantedBy=multi-user.target
 		ClientCommand: makeCmd(clientCfg),
 	}
 	return res, tok, nil
+}
+
+// NeedsUDPCompanion reports whether a transport needs a separate UDP companion service
+// when automatic UDP support is enabled (matches Hashem's backhaul_udp_companion_wanted logic).
+func NeedsUDPCompanion(tr string) bool {
+	t := strings.ToLower(strings.TrimSpace(tr))
+	return t != "" && t != "tcp" && t != "udp" && !IsIPXTransport(t) && t != "tun"
+}
+
+// CheckPortFree verifies whether a TCP or UDP port can be bound on 0.0.0.0 without crashing Backhaul.
+func CheckPortFree(proto string, port int) error {
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("invalid port %d", port)
+	}
+	addr := fmt.Sprintf("0.0.0.0:%d", port)
+	if strings.EqualFold(proto, "udp") {
+		pc, err := net.ListenPacket("udp4", addr)
+		if err != nil {
+			return err
+		}
+		_ = pc.Close()
+		return nil
+	}
+	ln, err := net.Listen("tcp4", addr)
+	if err != nil {
+		return err
+	}
+	_ = ln.Close()
+	return nil
+}
+
+// PickFreePort finds the first free port (checking both TCP and UDP) starting just after startPort.
+func PickFreePort(startPort int) (int, error) {
+	if startPort < 1 || startPort > 65500 {
+		startPort = 3080
+	}
+	for p := startPort + 1; p <= 65535; p++ {
+		if CheckPortFree("tcp", p) == nil && CheckPortFree("udp", p) == nil {
+			return p, nil
+		}
+	}
+	return 0, errors.New("no free UDP companion port found")
 }
 
 // DeployLocal writes config/secret/unit atomically, validates with `backhaul -check`, and enables

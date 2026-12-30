@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"sentinel/internal/config"
@@ -166,8 +168,15 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 	allTuns := append(tuns, svcTuns...)
 	probeDiscoveredTunnels(ctx, allTuns)
 
-	// Collect real host OS metrics (never hardcoded true).
-	metrics := CollectHostMetrics(ctx, "", netIfs, svcTuns)
+	// Collect real host OS metrics (derive Core probe address so latency/reachability are real, never empty).
+	probeAddr := ""
+	if u, err := url.Parse(a.cfg.CoreURL); err == nil && u.Host != "" {
+		probeAddr = u.Host
+		if !strings.Contains(probeAddr, ":") {
+			probeAddr += ":443"
+		}
+	}
+	metrics := CollectHostMetrics(ctx, probeAddr, netIfs, svcTuns)
 	payload := map[string]any{
 		"server_id":  a.serverID,
 		"interfaces": netIfs,
@@ -203,9 +212,96 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 
 var pingTimeRe = regexp.MustCompile(`time=([0-9]+(?:\.[0-9]+)?)`)
 
+type ifaceByteSample struct {
+	total uint64
+	at    time.Time
+}
+
+var (
+	ifaceRateMu  sync.Mutex
+	ifaceSamples = make(map[string]ifaceByteSample)
+)
+
+// readIfaceThroughputMbps calculates real bidirectional throughput for a Linux network interface
+// from /sys/class/net/<iface>/statistics/{rx,tx}_bytes.
+func readIfaceThroughputMbps(iface string) float64 {
+	if runtime.GOOS != "linux" || !safeIfaceRe.MatchString(iface) {
+		return 0
+	}
+	rxB, err1 := os.ReadFile("/sys/class/net/" + iface + "/statistics/rx_bytes")
+	txB, err2 := os.ReadFile("/sys/class/net/" + iface + "/statistics/tx_bytes")
+	if err1 != nil || err2 != nil {
+		return 0
+	}
+	rx, _ := strconv.ParseUint(strings.TrimSpace(string(rxB)), 10, 64)
+	tx, _ := strconv.ParseUint(strings.TrimSpace(string(txB)), 10, 64)
+	total := rx + tx
+	now := time.Now()
+	ifaceRateMu.Lock()
+	defer ifaceRateMu.Unlock()
+	prev, ok := ifaceSamples[iface]
+	ifaceSamples[iface] = ifaceByteSample{total: total, at: now}
+	if !ok || total < prev.total {
+		return 0
+	}
+	dt := now.Sub(prev.at).Seconds()
+	if dt < 0.2 {
+		return 0
+	}
+	mbps := (float64(total-prev.total) * 8.0) / (dt * 1_000_000.0)
+	return round1(mbps)
+}
+
+// backhaulSessionOK inspects the newest journalctl lines for a Backhaul systemd unit
+// (matches Hashem's backhaul_session_ok). Backhaul reconnects internally so systemd stays
+// "active" even when the control channel is dead; journalctl is the real signal.
+func backhaulSessionOK(ctx context.Context, unit string) (bool, string) {
+	jCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(jCtx, "journalctl", "-u", unit, "-n", "80", "--no-pager").Output()
+	if err != nil {
+		return true, "" // journalctl unavailable; don't false-fail an active unit
+	}
+	lines := strings.Split(string(out), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		low := strings.ToLower(lines[i])
+		if strings.Contains(low, "control channel established successfully") || strings.Contains(low, "control channel successfully established") {
+			return true, ""
+		}
+		for _, failSig := range []string{
+			"failed to receive control channel response",
+			"invalid security token",
+			"failed to read from control channel",
+			"neither server nor client configuration",
+			"unexpected response from channel",
+			"control channel dialer: unexpected eof",
+			"address already in use",
+		} {
+			if strings.Contains(low, failSig) {
+				return false, "backhaul session error: " + failSig
+			}
+		}
+	}
+	return true, ""
+}
+
+// hasEstablishedSocket checks ss for an established TCP socket to peerIP (anti-false-down when ICMP is filtered).
+func hasEstablishedSocket(ctx context.Context, peerIP string) bool {
+	if peerIP == "" {
+		return false
+	}
+	sCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(sCtx, "ss", "-Htn", "state", "established").Output()
+	if err != nil {
+		return false
+	}
+	return strings.Contains(string(out), peerIP)
+}
+
 // probeDiscoveredTunnels performs real, lightweight read-only connectivity verification
-// on discovered /30 tunnel peers (via ICMP ping) and discovered systemd tunnel services
-// (via systemctl is-active). Never fabricates healthy state when a probe fails or cannot run.
+// on discovered /30 tunnel peers (ICMP + ss established fallback), real per-interface
+// throughput measurement, and journalctl session checks for Backhaul systemd services.
 func probeDiscoveredTunnels(ctx context.Context, tuns []models.Tunnel) {
 	if runtime.GOOS != "linux" {
 		return
@@ -213,6 +309,7 @@ func probeDiscoveredTunnels(ctx context.Context, tuns []models.Tunnel) {
 	for i := range tuns {
 		t := &tuns[i]
 		if t.RemoteEndpoint != "" && !strings.HasSuffix(t.InterfaceName, ".service") {
+			t.ThroughputMbps = readIfaceThroughputMbps(t.InterfaceName)
 			pCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 			out, err := exec.CommandContext(pCtx, "ping", "-c", "1", "-W", "1", t.RemoteEndpoint).CombinedOutput()
 			cancel()
@@ -225,6 +322,11 @@ func probeDiscoveredTunnels(ctx context.Context, tuns []models.Tunnel) {
 						t.LatencyMs = v
 					}
 				}
+			} else if hasEstablishedSocket(ctx, t.RemoteEndpoint) {
+				// Anti-false-down: peer filters ICMP but active TCP session exists over tunnel.
+				t.Status = models.TunnelHealthy
+				t.PacketLossPct = 0
+				t.FailureReason = ""
 			} else {
 				t.Status = models.TunnelDown
 				t.PacketLossPct = 100
@@ -238,6 +340,13 @@ func probeDiscoveredTunnels(ctx context.Context, tuns []models.Tunnel) {
 			cancel()
 			state := strings.TrimSpace(string(out))
 			if err == nil && state == "active" {
+				if strings.Contains(strings.ToLower(t.InterfaceName), "backhaul") || strings.HasPrefix(t.InterfaceName, "rahban-bh-") {
+					if ok, reason := backhaulSessionOK(ctx, t.InterfaceName); !ok {
+						t.Status = models.TunnelDown
+						t.FailureReason = reason
+						continue
+					}
+				}
 				t.Status = models.TunnelHealthy
 				t.FailureReason = ""
 			} else {

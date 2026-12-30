@@ -106,6 +106,9 @@ func ExecuteCommandStructured(ctx context.Context, cmd models.AgentCommand) Comm
 	case "split_apply", "split_disable":
 		return execSplitDataPlane(ctx, cmd.Action, cmd.Params)
 
+	case "dns_relay_request":
+		return execDNSRelay(ctx, cmd.Params)
+
 	default:
 		return CommandResult{Status: "failed", ErrText: "rejected: action not in allowlist: " + cmd.Action}
 	}

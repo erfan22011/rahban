@@ -36,7 +36,7 @@ func LoadCoreConfig() CoreConfig {
 	_ = os.MkdirAll(dataDir, 0o700)
 
 	devMode := getEnvBool("SENTINEL_DEV_MODE", false)
-	enableSim := getEnvBool("SENTINEL_SIMULATION", true)
+	enableSim := getEnvBool("SENTINEL_SIMULATION", false)
 
 	masterKey := os.Getenv("SENTINEL_MASTER_KEY")
 	if masterKey == "" {

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"sentinel/internal/backhaul"
+	"sentinel/internal/frp"
 	"sentinel/internal/tunnel"
 )
 
@@ -71,7 +74,8 @@ func execBackhaulDeploy(ctx context.Context, p map[string]string) CommandResult 
 	if raw := strings.TrimSpace(p["ports"]); raw != "" {
 		ports = strings.Split(raw, ",")
 	}
-	acceptUDP := p["accept_udp"] == "true" || p["accept_udp"] == "1"
+	// Auto-UDP defaults to ON unless explicitly disabled with "false"/"0".
+	acceptUDP := p["accept_udp"] != "false" && p["accept_udp"] != "0"
 	tok := strings.TrimSpace(p["token"])
 	isIPX := backhaul.IsIPXTransport(tr)
 	if !isIPX && tok != "" && !safeTokenRe.MatchString(tok) {
@@ -83,6 +87,24 @@ func execBackhaulDeploy(ctx context.Context, p map[string]string) CommandResult 
 	localIP := extractHostIP(p["local_ip"])
 	if localIP == "" {
 		localIP = extractHostIP(p["local_endpoint"])
+	}
+
+	// Prevent Backhaul crash-loop when another process already occupies the control port.
+	if role == "server" && !isIPX && runtime.GOOS == "linux" {
+		svcUnit := "rahban-bh-" + id + ".service"
+		alreadyActive := exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", svcUnit).Run() == nil
+		if !alreadyActive {
+			proto := "tcp"
+			if tr == "udp" {
+				proto = "udp"
+			}
+			if perr := backhaul.CheckPortFree(proto, portNum); perr != nil {
+				return CommandResult{
+					Status:  "failed",
+					ErrText: fmt.Sprintf("address already in use: %s/%d (%s) — aborted safely before starting %s", proto, portNum, perr.Error(), svcUnit),
+				}
+			}
+		}
 	}
 
 	plan, finalTok, err := backhaul.BuildPlan(backhaul.PlanRequest{
@@ -109,10 +131,49 @@ func execBackhaulDeploy(ctx context.Context, p map[string]string) CommandResult 
 	if err != nil || strings.TrimSpace(string(activeOut)) != "active" {
 		return CommandResult{OK: false, Status: "failed", Output: strings.TrimSpace(string(activeOut)), ErrText: res.ServiceName + " is not active after start"}
 	}
+	// Automatic UDP companion service for non-TCP Backhaul transports when UDP is enabled.
+	udpNote := ""
+	if acceptUDP && backhaul.NeedsUDPCompanion(tr) && len(ports) > 0 {
+		udpPort := 0
+		if raw := strings.TrimSpace(p["udp_port"]); raw != "" {
+			if n, perr := strconv.Atoi(raw); perr == nil && n >= 1 && n <= 65535 {
+				udpPort = n
+			}
+		}
+		if udpPort == 0 {
+			if pFree, perr := backhaul.PickFreePort(portNum); perr == nil {
+				udpPort = pFree
+			}
+		}
+		if udpPort > 0 {
+			udpID := "udp-" + id
+			if len(udpID) > 32 {
+				udpID = udpID[:32]
+			}
+			uPlan, uTok, uerr := backhaul.BuildPlan(backhaul.PlanRequest{
+				ID:         udpID,
+				Transport:  "udp",
+				ServerIP:   serverIP,
+				LocalIP:    localIP,
+				TunnelPort: udpPort,
+				Ports:      ports,
+				AcceptUDP:  false,
+				Token:      finalTok,
+			})
+			if uerr == nil {
+				uRes := backhaul.DeployLocal(ctx, uPlan, uTok, role)
+				if uRes.Applied {
+					udpNote = fmt.Sprintf(" + UDP companion %s (:%d)", uRes.ServiceName, udpPort)
+				} else {
+					udpNote = fmt.Sprintf(" (UDP companion skipped: %s)", uRes.Message)
+				}
+			}
+		}
+	}
 	return CommandResult{
 		OK:     true,
 		Status: "succeeded",
-		Output: fmt.Sprintf("backhaul %s (%s) active as %s", res.ServiceName, tr, role),
+		Output: fmt.Sprintf("backhaul %s (%s) active as %s%s", res.ServiceName, tr, role, udpNote),
 	}
 }
 
@@ -135,12 +196,18 @@ func execBackhaulAction(ctx context.Context, action string, p map[string]string)
 		return CommandResult{Status: "failed", ErrText: err.Error()}
 	}
 	svc := "rahban-bh-" + id + ".service"
+	udpID := "udp-" + id
+	if len(udpID) > 32 {
+		udpID = udpID[:32]
+	}
+	udpSvc := "rahban-bh-" + udpID + ".service"
 	rCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
 	switch action {
 	case "backhaul_stop":
 		out, err := exec.CommandContext(rCtx, "systemctl", "disable", "--now", svc).CombinedOutput()
+		_, _ = exec.CommandContext(rCtx, "systemctl", "disable", "--now", udpSvc).CombinedOutput()
 		if err != nil {
 			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
 		}
@@ -151,10 +218,14 @@ func execBackhaulAction(ctx context.Context, action string, p map[string]string)
 			!strings.Contains(string(out), "not loaded") && !strings.Contains(string(out), "does not exist") {
 			errs = append(errs, "disable: "+strings.TrimSpace(string(out)))
 		}
+		_, _ = exec.CommandContext(rCtx, "systemctl", "disable", "--now", udpSvc).CombinedOutput()
 		for _, fp := range []string{
 			filepath.Join("/etc/systemd/system", svc),
+			filepath.Join("/etc/systemd/system", udpSvc),
 			filepath.Join(backhaul.ConfigDir, id+".toml"),
+			filepath.Join(backhaul.ConfigDir, udpID+".toml"),
 			filepath.Join(backhaul.SecretsDir, id+".token"),
+			filepath.Join(backhaul.SecretsDir, udpID+".token"),
 		} {
 			if err := os.Remove(fp); err != nil && !os.IsNotExist(err) {
 				errs = append(errs, fp+": "+err.Error())
@@ -191,7 +262,7 @@ func execOSTunnelCreateOrUpdate(ctx context.Context, p map[string]string) Comman
 	remoteIP := extractHostIP(p["remote_endpoint"])
 	mtu := strings.TrimSpace(p["mtu"])
 	if mtu == "" {
-		mtu = "1420"
+		mtu = "1380"
 	}
 	if n, err := strconv.Atoi(mtu); err != nil || n < 576 || n > 9000 {
 		return CommandResult{Status: "failed", ErrText: "invalid mtu: " + mtu}
@@ -202,7 +273,7 @@ func execOSTunnelCreateOrUpdate(ctx context.Context, p map[string]string) Comman
 	defer cancel()
 
 	switch tType {
-	case "gre", "ipip":
+	case "gre", "ipip", "gre6", "gre_link", "sit":
 		if net.ParseIP(localIP) == nil || net.ParseIP(remoteIP) == nil {
 			return CommandResult{Status: "failed", ErrText: fmt.Sprintf("%s requires valid local_ip (%q) and remote_ip (%q)", tType, localIP, remoteIP)}
 		}
@@ -211,40 +282,126 @@ func execOSTunnelCreateOrUpdate(ctx context.Context, p map[string]string) Comman
 				return CommandResult{Status: "failed", ErrText: "invalid tunnel_cidr: " + tunCIDR}
 			}
 		}
-		// Safely replace only this specific interface if updating
-		_, _ = exec.CommandContext(rCtx, "ip", "tunnel", "del", iface).CombinedOutput()
-		addArgs := []string{"tunnel", "add", iface, "mode", tType, "local", localIP, "remote", remoteIP, "ttl", "255"}
-		if tType == "gre" {
+		isV6 := net.ParseIP(remoteIP).To4() == nil || tType == "gre6"
+		linkMode := tType
+		if tType == "gre_link" {
+			if isV6 {
+				linkMode = "ip6gre"
+			} else {
+				linkMode = "gre"
+			}
+		} else if tType == "gre6" {
+			linkMode = "ip6gre"
+		}
+		// Smart NAT / local IP handling (matches Hashem setup_gre_iface):
+		// only bind `local <ip>` if that IP actually exists on a local NIC or is returned by `ip route get`.
+		effectiveLocal := resolveLocalBindIP(rCtx, localIP, remoteIP)
+		greKeyArg := ""
+		if linkMode == "gre" || linkMode == "ip6gre" {
 			if gk := strings.TrimSpace(p["gre_key"]); gk != "" {
 				n, err := strconv.ParseUint(gk, 10, 32)
 				if err != nil || n == 0 {
 					return CommandResult{Status: "failed", ErrText: "invalid gre_key: " + gk}
 				}
-				addArgs = append(addArgs, "key", strconv.FormatUint(n, 10))
+				greKeyArg = " key " + strconv.FormatUint(n, 10)
 			}
 		}
-		if out, err := exec.CommandContext(rCtx, "ip", addArgs...).CombinedOutput(); err != nil {
-			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
+		peerInner := extractHostIP(p["peer_inner_ip"])
+		portsRaw := strings.TrimSpace(p["ports"])
+		if p["http3"] == "true" {
+			if portsRaw == "" {
+				portsRaw = "443"
+			} else if !strings.Contains(portsRaw, "443") {
+				portsRaw += ",443"
+			}
 		}
+		greMode := strings.ToLower(strings.TrimSpace(p["gre_mode"]))
+		if greMode == "" {
+			if p["enable_fwd"] == "true" && portsRaw != "" && peerInner != "" {
+				greMode = "kernel_fwd"
+			} else {
+				greMode = "raw_gre"
+			}
+		}
+
+		// Persist the tunnel as a real systemd oneshot unit so it survives server reboots!
+		mssVal := 1340
+		if mInt, merr := strconv.Atoi(mtu); merr == nil && mInt > 80 {
+			mssVal = mInt - 40
+		}
+		unitName := "rahban-tun-" + iface + ".service"
+		var startCmd strings.Builder
+		startCmd.WriteString(fmt.Sprintf("modprobe %s 2>/dev/null || true; ", map[bool]string{true: "ip6_gre", false: "ip_gre"}[isV6]))
+		startCmd.WriteString(fmt.Sprintf("ip link del %s 2>/dev/null || ip tunnel del %s 2>/dev/null || true; ", iface, iface))
+		localArg := ""
+		if effectiveLocal != "" {
+			localArg = "local " + effectiveLocal + " "
+		}
+		if isV6 {
+			startCmd.WriteString(fmt.Sprintf("(ip -6 link add %s type %s %sremote %s hoplimit 255%s || ip -6 link add %s type %s remote %s hoplimit 255%s); ",
+				iface, linkMode, localArg, remoteIP, greKeyArg, iface, linkMode, remoteIP, greKeyArg))
+		} else {
+			startCmd.WriteString(fmt.Sprintf("(ip link add %s type %s %sremote %s ttl 255%s || ip tunnel add %s mode %s %sremote %s ttl 255%s || ip tunnel add %s mode %s remote %s ttl 255%s); ",
+				iface, linkMode, localArg, remoteIP, greKeyArg, iface, linkMode, localArg, remoteIP, greKeyArg, iface, linkMode, remoteIP, greKeyArg))
+		}
+		startCmd.WriteString(fmt.Sprintf("ip link set dev %s mtu %s up", iface, mtu))
 		if tunCIDR != "" {
-			if out, err := exec.CommandContext(rCtx, "ip", "addr", "add", tunCIDR, "dev", iface).CombinedOutput(); err != nil {
-				return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
+			startCmd.WriteString(fmt.Sprintf(" && (ip addr replace %s dev %s || ip addr add %s dev %s)", tunCIDR, iface, tunCIDR, iface))
+		}
+		if peerInner != "" {
+			if net.ParseIP(peerInner).To4() == nil {
+				startCmd.WriteString(fmt.Sprintf(" && (ip -6 route replace %s/128 dev %s || true)", peerInner, iface))
+			} else {
+				startCmd.WriteString(fmt.Sprintf(" && (ip route replace %s/32 dev %s || true)", peerInner, iface))
 			}
 		}
-		if out, err := exec.CommandContext(rCtx, "ip", "link", "set", "dev", iface, "mtu", mtu, "up").CombinedOutput(); err != nil {
+		unitContent := fmt.Sprintf(`[Unit]
+Description=Rahban Persistent L3 Tunnel (%s / %s / %s)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c '%s'
+ExecStop=/bin/sh -c 'ip link del %s 2>/dev/null || ip tunnel del %s 2>/dev/null || true'
+
+[Install]
+WantedBy=multi-user.target
+`, iface, linkMode, greMode, startCmd.String(), iface, iface)
+
+		if err := os.WriteFile(filepath.Join("/etc/systemd/system", unitName), []byte(unitContent), 0o644); err != nil {
+			return CommandResult{Status: "failed", ErrText: "failed to write systemd unit " + unitName + ": " + err.Error()}
+		}
+		if out, err := exec.CommandContext(rCtx, "systemctl", "daemon-reload").CombinedOutput(); err != nil {
 			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
 		}
+		_, _ = exec.CommandContext(rCtx, "systemctl", "enable", unitName).CombinedOutput()
+		if out, err := exec.CommandContext(rCtx, "systemctl", "restart", unitName).CombinedOutput(); err != nil {
+			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
+		}
+		// Apply TCP MSS clamping via isolated nftables table so TLS/HTTPS never hangs on reduced MTU.
+		applyMSSClamp(rCtx, iface, mssVal)
+
 		fwdMsg := ""
-		if p["enable_fwd"] == "true" && strings.TrimSpace(p["ports"]) != "" && strings.TrimSpace(p["peer_inner_ip"]) != "" {
-			if msg, ferr := applyL3PortForwarding(rCtx, iface, p["peer_inner_ip"], p["ports"]); ferr != nil {
-				return CommandResult{Status: "failed", ErrText: fmt.Sprintf("%s interface %s up, but port forwarding failed: %s", tType, iface, ferr.Error())}
+		if greMode == "kernel_fwd" && portsRaw != "" && peerInner != "" {
+			if msg, ferr := applyL3PortForwarding(rCtx, iface, peerInner, portsRaw); ferr != nil {
+				return CommandResult{Status: "failed", ErrText: fmt.Sprintf("%s interface %s up, but port forwarding failed: %s", linkMode, iface, ferr.Error())}
 			} else if msg != "" {
 				fwdMsg = " | " + msg
 			}
 		} else {
 			removeL3PortForwarding(rCtx, iface)
 		}
-		return CommandResult{OK: true, Status: "succeeded", Output: fmt.Sprintf("%s interface %s up (%s -> %s)%s", tType, iface, localIP, remoteIP, fwdMsg)}
+		natNote := ""
+		if effectiveLocal != localIP {
+			natNote = " [NAT bind=" + effectiveLocal + "]"
+		}
+		return CommandResult{
+			OK:     true,
+			Status: "succeeded",
+			Output: fmt.Sprintf("%s (%s) persistent via %s (%s -> %s, mtu=%s, mss=%d)%s%s", linkMode, greMode, unitName, effectiveLocal, remoteIP, mtu, mssVal, natNote, fwdMsg),
+		}
 
 	case "vxlan":
 		if net.ParseIP(localIP) == nil || net.ParseIP(remoteIP) == nil {
@@ -326,6 +483,155 @@ func execOSTunnelCreateOrUpdate(ctx context.Context, p map[string]string) Comman
 		}
 		return CommandResult{OK: true, Status: "succeeded", Output: "restarted " + svc}
 
+	case "frp":
+		idRaw := p["tunnel_id"]
+		if idRaw == "" {
+			idRaw = iface
+		}
+		portNum, err := strconv.Atoi(strings.TrimSpace(p["tunnel_port"]))
+		if err != nil || portNum < 1 || portNum > 65535 {
+			portNum = 7000
+		}
+		var ports []string
+		if raw := strings.TrimSpace(p["ports"]); raw != "" {
+			ports = strings.Split(raw, ",")
+		}
+		plan, err := frp.BuildPlan(frp.PlanRequest{
+			ID:         idRaw,
+			ServerIP:   extractHostIP(p["remote_endpoint"]),
+			TunnelPort: portNum,
+			Ports:      ports,
+			EnableUDP:  p["accept_udp"] != "false",
+			Token:      strings.TrimSpace(p["token"]),
+		})
+		if err != nil {
+			return CommandResult{Status: "failed", ErrText: err.Error()}
+		}
+		role := strings.ToLower(strings.TrimSpace(p["role"]))
+		if role != "client" {
+			role = "server"
+		}
+		res := frp.DeployLocal(rCtx, plan, role)
+		if !res.Applied {
+			return CommandResult{Status: "failed", ErrText: res.Message}
+		}
+		return CommandResult{OK: true, Status: "succeeded", Output: res.Message}
+
+	case "ssh":
+		idRaw := strings.TrimSpace(p["tunnel_id"])
+		if idRaw == "" {
+			idRaw = iface
+		}
+		if !safeIDRe.MatchString(idRaw) {
+			return CommandResult{Status: "failed", ErrText: "invalid ssh tunnel id"}
+		}
+		keyPath := strings.TrimSpace(p["key_path"])
+		if keyPath == "" {
+			keyPath = "/var/lib/sentinel-agent/ssh/rahban_link_ed25519"
+		}
+		if _, err := os.Stat(keyPath); err != nil {
+			return CommandResult{Status: "failed", ErrText: "SSH link key not found at " + keyPath + " (stage key first)"}
+		}
+		sshBin, err := exec.LookPath("ssh")
+		if err != nil {
+			return CommandResult{Status: "failed", ErrText: "ssh binary not found"}
+		}
+		if remoteIP == "" {
+			return CommandResult{Status: "failed", ErrText: "ssh tunnel requires remote_endpoint IP"}
+		}
+		user := strings.TrimSpace(p["ssh_user"])
+		if user == "" {
+			user = "root"
+		}
+		portStr := strings.TrimSpace(p["ssh_port"])
+		if portStr == "" {
+			portStr = "22"
+		}
+		fwdArgs := ""
+		for _, tok := range strings.FieldsFunc(p["ports"], func(r rune) bool { return r == ',' || r == ' ' }) {
+			tok = strings.TrimSpace(tok)
+			if tok == "" {
+				continue
+			}
+			lp, rp := tok, tok
+			if strings.Contains(tok, "=") {
+				parts := strings.SplitN(tok, "=", 2)
+				lp, rp = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+			}
+			n1, e1 := strconv.Atoi(lp)
+			n2, e2 := strconv.Atoi(rp)
+			if e1 == nil && e2 == nil && n1 > 0 && n1 <= 65535 && n2 > 0 && n2 <= 65535 {
+				fwdArgs += fmt.Sprintf(" -L 0.0.0.0:%d:127.0.0.1:%d", n1, n2)
+			}
+		}
+		if fwdArgs == "" {
+			return CommandResult{Status: "failed", ErrText: "ssh tunnel requires at least one valid port in ports"}
+		}
+		unitName := "rahban-ssh-" + idRaw + ".service"
+		unit := fmt.Sprintf(`[Unit]
+Description=Rahban Managed SSH Forward (%s)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%s -N -T -i %s -p %s -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3%s %s@%s
+Restart=always
+RestartSec=4
+
+[Install]
+WantedBy=multi-user.target
+`, idRaw, sshBin, keyPath, portStr, fwdArgs, user, remoteIP)
+		if err := os.WriteFile(filepath.Join("/etc/systemd/system", unitName), []byte(unit), 0o644); err != nil {
+			return CommandResult{Status: "failed", ErrText: err.Error()}
+		}
+		_, _ = exec.CommandContext(rCtx, "systemctl", "daemon-reload").CombinedOutput()
+		if out, err := exec.CommandContext(rCtx, "systemctl", "enable", "--now", unitName).CombinedOutput(); err != nil {
+			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
+		}
+		return CommandResult{OK: true, Status: "succeeded", Output: "ssh forward active via " + unitName}
+
+	case "sarab", "paqet":
+		bin := "/usr/local/bin/" + tType
+		if _, err := os.Stat(bin); err != nil {
+			return CommandResult{Status: "failed", ErrText: fmt.Sprintf("binary_missing: %s not installed at %s (install official binary first)", tType, bin)}
+		}
+		idRaw := strings.TrimSpace(p["tunnel_id"])
+		if idRaw == "" {
+			idRaw = iface
+		}
+		if !safeIDRe.MatchString(idRaw) {
+			return CommandResult{Status: "failed", ErrText: "invalid " + tType + " tunnel id"}
+		}
+		cfgPath := filepath.Join("/etc/rahban", tType, idRaw+".yaml")
+		if _, err := os.Stat(cfgPath); err != nil {
+			return CommandResult{Status: "failed", ErrText: fmt.Sprintf("%s config not staged at %s", tType, cfgPath)}
+		}
+		unitName := fmt.Sprintf("rahban-%s-%s.service", tType, idRaw)
+		unit := fmt.Sprintf(`[Unit]
+Description=Rahban Managed %s (%s)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%s -c %s
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+`, strings.ToUpper(tType), idRaw, bin, cfgPath)
+		if err := os.WriteFile(filepath.Join("/etc/systemd/system", unitName), []byte(unit), 0o644); err != nil {
+			return CommandResult{Status: "failed", ErrText: err.Error()}
+		}
+		_, _ = exec.CommandContext(rCtx, "systemctl", "daemon-reload").CombinedOutput()
+		if out, err := exec.CommandContext(rCtx, "systemctl", "enable", "--now", unitName).CombinedOutput(); err != nil {
+			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
+		}
+		return CommandResult{OK: true, Status: "succeeded", Output: tType + " service active via " + unitName}
+
 	default:
 		return CommandResult{Status: "failed", ErrText: fmt.Sprintf("tunnel_type %q does not have an automated OS builder yet", tType)}
 	}
@@ -361,11 +667,19 @@ func execOSTunnelDelete(ctx context.Context, p map[string]string) CommandResult 
 	rCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	switch tType {
-	case "gre", "ipip":
+	case "gre", "ipip", "gre6", "gre_link", "sit":
 		removeL3PortForwarding(rCtx, iface)
-		out, err := exec.CommandContext(rCtx, "ip", "tunnel", "del", iface).CombinedOutput()
+		removeMSSClamp(rCtx, iface)
+		unitName := "rahban-tun-" + iface + ".service"
+		_, _ = exec.CommandContext(rCtx, "systemctl", "disable", "--now", unitName).CombinedOutput()
+		_ = os.Remove(filepath.Join("/etc/systemd/system", unitName))
+		_, _ = exec.CommandContext(rCtx, "systemctl", "daemon-reload").CombinedOutput()
+		out, err := exec.CommandContext(rCtx, "ip", "link", "del", iface).CombinedOutput()
 		if err != nil && !strings.Contains(string(out), "No such device") && !strings.Contains(string(out), "Cannot find device") {
-			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
+			out2, err2 := exec.CommandContext(rCtx, "ip", "tunnel", "del", iface).CombinedOutput()
+			if err2 != nil && !strings.Contains(string(out2), "No such device") && !strings.Contains(string(out2), "Cannot find device") {
+				return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out2)), ErrText: err2.Error()}
+			}
 		}
 	case "vxlan":
 		removeL3PortForwarding(rCtx, iface)
@@ -387,6 +701,26 @@ func execOSTunnelDelete(ctx context.Context, p map[string]string) CommandResult 
 		if err != nil && !strings.Contains(string(out), "not loaded") && !strings.Contains(string(out), "does not exist") {
 			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
 		}
+	case "frp", "ssh", "sarab", "paqet":
+		// STRICT SAFETY: only remove Rahban-managed units prefixed with rahban-.
+		idRaw := strings.TrimSpace(p["tunnel_id"])
+		if idRaw == "" {
+			idRaw = iface
+		}
+		if !safeIDRe.MatchString(idRaw) {
+			return CommandResult{Status: "failed", ErrText: "invalid " + tType + " id"}
+		}
+		var units []string
+		if tType == "frp" {
+			units = []string{"rahban-frps-" + idRaw + ".service", "rahban-frpc-" + idRaw + ".service"}
+		} else {
+			units = []string{fmt.Sprintf("rahban-%s-%s.service", tType, idRaw)}
+		}
+		for _, u := range units {
+			_, _ = exec.CommandContext(rCtx, "systemctl", "disable", "--now", "--", u).CombinedOutput()
+			_ = os.Remove(filepath.Join("/etc/systemd/system", u))
+		}
+		_, _ = exec.CommandContext(rCtx, "systemctl", "daemon-reload").CombinedOutput()
 	default:
 		return CommandResult{Status: "failed", ErrText: "unsupported delete type: " + tType}
 	}
@@ -518,11 +852,15 @@ func execLBDataPlane(ctx context.Context, action string, p map[string]string) Co
 	if len(rules) == 0 {
 		return CommandResult{Status: "failed", ErrText: "no valid lb targets provided"}
 	}
-	// Use symhash on ip saddr . ip daddr for stable flow affinity (never per-packet random).
+	// Use symhash on ip saddr . ip daddr for stable flow affinity + masquerade for proper return path.
 	ruleset := fmt.Sprintf(`table inet rahban_lb {
   chain prerouting {
     type nat hook prerouting priority dstnat; policy accept;
-    tcp dport %d symhash mod 100 vmap { %s }
+    tcp dport %d meta mark set 0x524c symhash mod 100 vmap { %s }
+  }
+  chain postrouting {
+    type nat hook postrouting priority srcnat; policy accept;
+    meta mark 0x524c ct status dnat masquerade
   }
 }
 `, portNum, strings.Join(rules, ", "))
@@ -755,4 +1093,105 @@ func removeL3PortForwarding(ctx context.Context, iface string) {
 	}
 	tableName := "rahban_fwd_" + strings.ReplaceAll(strings.ReplaceAll(iface, "-", "_"), ".", "_")
 	_, _ = exec.CommandContext(ctx, nftBin, "delete", "table", "ip", tableName).CombinedOutput()
+}
+
+// resolveLocalBindIP checks if localIP is actually bound on a local interface;
+// if not (common on NAT VPS hosts in Iran), falls back to the source IP from `ip route get <remoteIP>`,
+// and returns "" if neither is available so kernel can choose safely without EADDRNOTAVAIL.
+func resolveLocalBindIP(ctx context.Context, localIP, remoteIP string) string {
+	if localIP != "" {
+		if out, err := exec.CommandContext(ctx, "ip", "-o", "addr", "show").Output(); err == nil {
+			if strings.Contains(string(out), " "+localIP+"/") {
+				return localIP
+			}
+		}
+	}
+	if remoteIP != "" {
+		if out, err := exec.CommandContext(ctx, "ip", "route", "get", remoteIP).Output(); err == nil {
+			fields := strings.Fields(string(out))
+			for i := 0; i < len(fields)-1; i++ {
+				if fields[i] == "src" && net.ParseIP(fields[i+1]) != nil {
+					return fields[i+1]
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// applyMSSClamp creates an isolated inet nftables table to clamp TCP SYN MSS on a tunnel interface
+// so HTTPS/TLS sessions never stall due to GRE/IPIP encapsulation overhead.
+func applyMSSClamp(ctx context.Context, iface string, mss int) {
+	if !safeIfaceRe.MatchString(iface) || mss < 536 || mss > 1460 {
+		return
+	}
+	nftBin, err := exec.LookPath("nft")
+	if err != nil {
+		return
+	}
+	tableName := "rahban_mss_" + strings.ReplaceAll(strings.ReplaceAll(iface, "-", "_"), ".", "_")
+	script := fmt.Sprintf(`add table inet %s
+delete table inet %s
+table inet %s {
+  chain forward {
+    type filter hook forward priority mangle; policy accept;
+    oifname "%s" tcp flags syn tcp option maxseg size set %d
+    iifname "%s" tcp flags syn tcp option maxseg size set %d
+  }
+}
+`, tableName, tableName, tableName, iface, mss, iface, mss)
+	cmd := exec.CommandContext(ctx, nftBin, "-f", "-")
+	cmd.Stdin = strings.NewReader(script)
+	_, _ = cmd.CombinedOutput()
+}
+
+func removeMSSClamp(ctx context.Context, iface string) {
+	if !safeIfaceRe.MatchString(iface) {
+		return
+	}
+	nftBin, err := exec.LookPath("nft")
+	if err != nil {
+		return
+	}
+	tableName := "rahban_mss_" + strings.ReplaceAll(strings.ReplaceAll(iface, "-", "_"), ".", "_")
+	_, _ = exec.CommandContext(ctx, nftBin, "delete", "table", "inet", tableName).CombinedOutput()
+}
+
+// execDNSRelay forwards an encrypted mTLS DNS API update exclusively to Cloudflare or ArvanCloud.
+// Strict host allowlist prevents SSRF; auth header is consumed in memory and never logged or written to disk.
+func execDNSRelay(ctx context.Context, p map[string]string) CommandResult {
+	rawURL := strings.TrimSpace(p["endpoint"])
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme != "https" {
+		return CommandResult{Status: "failed", ErrText: "rejected: dns_relay requires https endpoint"}
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "api.cloudflare.com" && host != "napi.arvancloud.ir" {
+		return CommandResult{Status: "failed", ErrText: "rejected: host not allowed for dns_relay: " + host}
+	}
+	method := strings.ToUpper(strings.TrimSpace(p["method"]))
+	if method != http.MethodPut && method != http.MethodPost {
+		method = http.MethodPut
+	}
+	rCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(rCtx, method, rawURL, strings.NewReader(p["body"]))
+	if err != nil {
+		return CommandResult{Status: "failed", ErrText: "invalid relay request"}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if auth := strings.TrimSpace(p["auth"]); auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	client := &http.Client{Timeout: 12 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return CommandResult{Status: "failed", ErrText: "dns relay request failed: " + err.Error()}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return CommandResult{Status: "failed", ErrText: fmt.Sprintf("dns relay upstream HTTP %d", resp.StatusCode)}
+	}
+	return CommandResult{OK: true, Status: "succeeded", Output: fmt.Sprintf("dns relay succeeded via %s (HTTP %d)", host, resp.StatusCode)}
 }
