@@ -374,6 +374,7 @@ document.addEventListener("click", (ev) => {
   else if (act === "recover") recoverSrv(id);
   else if (act === "edit-srv") openServerForm(id);
   else if (act === "sync-srv") syncServer(id);
+  else if (act === "upgrade-agent") upgradeAgent(id);
   else if (act === "delete-srv") deleteServer(id);
   else if (act === "edit-tun") openEditTunnel(id);
   else if (act === "heal-tun") healTunnel(id);
@@ -661,6 +662,7 @@ function renderServers(servers) {
       <td><div class="act-group">
         <button class="btn btn-sm" data-action="edit-srv" data-id="${esc(s.id)}">${currentLang === "en" ? "Edit" : "ویرایش"}</button>
         <button class="btn btn-sm btn-primary" data-action="sync-srv" data-id="${esc(s.id)}">${currentLang === "en" ? "Sync" : "سینک"}</button>
+        <button class="btn btn-sm" data-action="upgrade-agent" data-id="${esc(s.id)}">${currentLang === "en" ? "Upgrade Agent" : "ارتقای ایجنت"}</button>
         <button class="btn btn-sm btn-ok" data-action="recover" data-id="${esc(s.id)}">${esc(dict.btnRecover)}</button>
         <button class="btn btn-sm btn-danger" data-action="delete-srv" data-id="${esc(s.id)}">${currentLang === "en" ? "Delete" : "حذف"}</button>
       </div></td>
@@ -1881,6 +1883,18 @@ async function toggleServerAutoHeal(id, enabled) {
 async function syncServer(id) {
   await api(`/api/v1/servers/${encodeURIComponent(id)}/sync`, { method: "POST" });
   alert(currentLang === "en" ? "Sync & health verification queued." : "دستور سینک و بررسی سلامت سرور ثبت شد.");
+  refreshAll();
+}
+async function upgradeAgent(id) {
+  if (!confirm(currentLang === "en"
+    ? "Upgrade sentinel-agent on this server via stored SSH credentials?"
+    : "آیا می‌خواهید ایجنت (sentinel-agent) روی این سرور با اطلاعات SSH ذخیره‌شده ارتقا یابد؟ (پس از این، آپدیت‌های بعدی به‌صورت خودکار روی mTLS انجام می‌شوند)")) return;
+  try {
+    const res = await api(`/api/v1/servers/${encodeURIComponent(id)}/upgrade-agent`, { method: "POST" });
+    alert((currentLang === "en" ? "Agent upgrade result: " : "نتیجه ارتقای ایجنت: ") + (res.message || res.status || "ok"));
+  } catch (e) {
+    alert((currentLang === "en" ? "Agent upgrade failed: " : "خطا در ارتقای ایجنت: ") + e.message);
+  }
   refreshAll();
 }
 async function deleteServer(id) {
