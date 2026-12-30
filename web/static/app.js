@@ -386,6 +386,8 @@ document.addEventListener("click", (ev) => {
   }
   else if (act === "switch-dns") switchDNS(id);
   else if (act === "rollback-dns") rollbackDNS(id);
+  else if (act === "delete-dns-acc") deleteDNSAccount(id);
+  else if (act === "delete-dns-rec") deleteDNSRecord(id);
   else if (act === "verify-bkp") verifyBkp(id);
   else if (act === "restore-bkp") restoreBkp(id);
 });
@@ -944,11 +946,23 @@ const TUNNEL_CATALOG = [
     ],
   },
   {
-    id: "kernel", label: "GRE / IPIP / VXLAN",
+    id: "kernel", label: "GRE / GRE6 / IPIP / VXLAN",
     transports: [
-      { v: "gre", label: "GRE" },
+      { v: "gre_link", label: "GRE Link (IPv4 / IPv6 — 3 حالت)" },
+      { v: "gre", label: "GRE (IPv4 + MSS Clamp)" },
+      { v: "gre6", label: "GRE6 (IPv6)" },
+      { v: "sit", label: "SIT (IPv6 over IPv4)" },
       { v: "ipip", label: "IPIP" },
       { v: "vxlan", label: "VXLAN" },
+    ],
+  },
+  {
+    id: "hashem", label: "FRP / SSH / Sarab / Paqet",
+    transports: [
+      { v: "frp", label: "FRP (TLS + Auto UDP)" },
+      { v: "ssh", label: "SSH Forward (Bagher)" },
+      { v: "sarab", label: "Sarab (نیاز به باینری)" },
+      { v: "paqet", label: "Paqet (نیاز به باینری)" },
     ],
   },
   {
@@ -1538,11 +1552,16 @@ function renderCloudflare(accs, recs) {
         <span class="muted">${currentLang === "en" ? "Add a Zone ID and DNS:Edit API Token below (encrypted with AES-256-GCM)." : "از فرم پایین Zone ID و توکن DNS:Edit را اضافه کنید (ذخیره رمزنگاری‌شده AES-256-GCM)."}</span>
       </div>`;
   } else {
-    cfAccBox.innerHTML = accs.map((a) => `
-      <div class="mini-row">
-        <div><strong>${esc(a.name)}</strong><div class="muted">${esc(a.domain)} • Token: ${esc(a.masked_token)}</div></div>
+    cfAccBox.innerHTML = accs.map((a) => {
+      const prov = (a.provider || "cloudflare").toLowerCase() === "arvancloud" ? "ArvanCloud" : "Cloudflare";
+      const provCls = prov === "ArvanCloud" ? "pill-ok" : "pill-info";
+      return `
+      <div class="mini-row" style="gap:8px;align-items:center;">
+        <div style="min-width:0;flex:1;"><strong>${esc(a.name)}</strong> <span class="pill ${provCls}" style="font-size:10px;">${prov}</span><div class="muted">${esc(a.domain)} • Token: ${esc(a.masked_token)}</div></div>
         <span class="pill ${a.dry_run ? 'pill-warn' : 'pill-ok'}">${a.dry_run ? 'Dry-Run' : 'Live API'}</span>
-      </div>`).join("");
+        <button class="btn btn-sm btn-danger" type="button" data-action="delete-dns-acc" data-id="${esc(a.id)}">${currentLang === "en" ? "Del" : "حذف"}</button>
+      </div>`;
+    }).join("");
   }
 
   const recBox = document.getElementById("cf-records");
@@ -1556,11 +1575,12 @@ function renderCloudflare(accs, recs) {
   } else {
     recBox.innerHTML = recs.map((r) => `
       <div class="cf-rec">
-        <div><strong>${esc(r.name)}</strong> (${esc(r.type)}) → <code>${esc(r.content)}</code> ${r.simulated ? '<span class="pill pill-warn">Dry-Run</span>' : ''}</div>
+        <div><strong>${esc(r.name)}</strong> (${esc(r.type)}) → <code>${esc(r.content)}</code> ${r.simulated ? '<span class="pill pill-warn">Dry-Run</span>' : ''} ${r.weight ? `<span class="pill pill-info ltr-num">W:${esc(r.weight)}</span>` : ''}</div>
         <div class="muted">Previous: ${esc(r.previous_content || "—")} • Proxy: ${r.proxied ? "ON" : "OFF"} • Auto-Failover: ${r.auto_failover ? "ON" : "OFF"}</div>
         <div class="cf-rec-actions">
           <button class="btn btn-sm btn-primary" data-action="switch-dns" data-id="${esc(r.id)}">${currentLang === "en" ? "Switch IP" : "تعویض IP رکورد"}</button>
           <button class="btn btn-sm" data-action="rollback-dns" data-id="${esc(r.id)}">Rollback</button>
+          <button class="btn btn-sm btn-danger" data-action="delete-dns-rec" data-id="${esc(r.id)}">${currentLang === "en" ? "Del" : "حذف"}</button>
         </div>
       </div>`).join("");
   }
@@ -2062,17 +2082,37 @@ async function addCFAccount(ev) {
   await api("/api/v1/cloudflare/accounts", {
     method: "POST",
     body: JSON.stringify({
-      name: f.get("name"), domain: f.get("domain"), zone_id: f.get("zone_id"),
+      provider: f.get("provider") || "cloudflare",
+      name: f.get("name"), domain: f.get("domain"), zone_id: f.get("zone_id") || "",
       api_token: f.get("api_token"), dry_run: f.get("dry_run") === "on",
     }),
   });
   ev.target.reset();
   refreshAll();
 }
+async function deleteDNSAccount(id) {
+  if (!confirm(currentLang === "en" ? "Delete this DNS account?" : "آیا از حذف این حساب DNS مطمئن هستید؟")) return;
+  await api(`/api/v1/cloudflare/accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
+  refreshAll();
+}
+async function deleteDNSRecord(id) {
+  if (!confirm(currentLang === "en" ? "Delete this DNS record?" : "آیا از حذف این رکورد DNS مطمئن هستید؟")) return;
+  await api(`/api/v1/cloudflare/records/${encodeURIComponent(id)}`, { method: "DELETE" });
+  refreshAll();
+}
+async function clusterSyncAll() {
+  if (!confirm(currentLang === "en" ? "Sync all Rahban-managed tunnels across servers? (Pre-existing tunnels will NOT be touched.)" : "همگام‌سازی یک‌کلیک فقط برای تانل‌های مدیریت‌شده راهبان انجام شود؟ (تانل‌های قبلی/خارجی دست‌نخورده می‌مانند)")) return;
+  const res = await api("/api/v1/cluster/sync-all", { method: "POST" });
+  alert(currentLang === "en"
+    ? `Synced ${res.managed_tunnels} managed tunnel(s), queued ${res.commands_queued} command(s).`
+    : `${res.managed_tunnels} تانل مدیریت‌شده همگام‌سازی و ${res.commands_queued} دستور در صف قرار گرفت.`);
+  refreshAll();
+}
 async function addCFRecord(ev) {
   ev.preventDefault();
   const f = new FormData(ev.target);
   const fb = String(f.get("fallback_server_id") || "").trim();
+  const w = Number(f.get("weight") || 100);
   await api("/api/v1/cloudflare/records", {
     method: "POST",
     body: JSON.stringify({
@@ -2080,6 +2120,7 @@ async function addCFRecord(ev) {
       type: f.get("type"),
       name: f.get("name"),
       content: f.get("content"),
+      weight: w > 0 ? w : 100,
       primary_server_id: String(f.get("primary_server_id") || "").trim(),
       fallback_order: fb ? [fb] : [],
       preserve_ports: true,
@@ -2667,6 +2708,12 @@ document.addEventListener("keydown", (ev) => {
 });
 document.getElementById("btn-probe-matrix")?.addEventListener("click", runProbeMatrix);
 document.getElementById("btn-discover-tunnels")?.addEventListener("click", discoverExistingTunnels);
+document.getElementById("btn-cluster-sync-all")?.addEventListener("click", clusterSyncAll);
+document.getElementById("login-eye-btn")?.addEventListener("click", () => {
+  const inp = document.getElementById("login-token");
+  if (!inp) return;
+  inp.type = inp.type === "password" ? "text" : "password";
+});
 (async () => {
   const el = document.getElementById("toggle-discover-ext");
   if (!el) return;

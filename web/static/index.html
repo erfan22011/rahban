@@ -10,15 +10,38 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <title>Rahban (راهبان) | پلتفرم هوشمند مدیریت زیرساخت و خودترمیمی</title>
-  <link rel="stylesheet" href="styles.css?v=20261228u6" />
+  <link rel="stylesheet" href="styles.css?v=20261231v22" />
 </head>
 <body>
   <div id="login-overlay" class="login-overlay hidden">
-    <form id="login-form" class="card" style="max-width:400px;width:100%;">
-      <h3 style="margin-top:0" id="login-title">ورود امن به پنل Rahban (راهبان)</h3>
-      <p class="muted" style="margin-bottom:12px" id="login-desc">توکن مدیریتی ذخیره‌شده در <code>data/.admin.token</code> یا <code>SENTINEL_ADMIN_TOKEN</code> را وارد کنید.</p>
-      <input id="login-token" type="password" placeholder="Admin Bearer Token" required style="width:100%;margin-bottom:10px;" />
-      <button class="btn btn-primary" type="submit" style="width:100%;" id="login-submit">ورود رمزنگاری‌شده</button>
+    <div class="login-glow login-glow-1"></div>
+    <div class="login-glow login-glow-2"></div>
+    <form id="login-form" class="login-card">
+      <div class="login-brand">
+        <div class="login-logo">R</div>
+        <div>
+          <h2 id="login-title">ورود امن به راهبان</h2>
+          <span class="login-sub">Rahban 2.2 · کنترل‌پلن هوشمند و خودترمیم</span>
+        </div>
+      </div>
+      <div class="login-badges">
+        <span class="pill pill-ok">TLS 1.3</span>
+        <span class="pill pill-info">mTLS Agents</span>
+        <span class="pill pill-warn">AES-256-GCM</span>
+      </div>
+      <p class="login-desc" id="login-desc">برای دسترسی به داشبورد، توکن مدیریتی ذخیره‌شده در <code>data/.admin.token</code> یا <code>SENTINEL_ADMIN_TOKEN</code> را وارد کنید.</p>
+      <div class="login-input-wrap">
+        <input id="login-token" type="password" placeholder="Admin Bearer Token" autocomplete="current-password" required />
+        <button type="button" id="login-eye-btn" class="login-eye" title="نمایش/مخفی کردن توکن" aria-label="Toggle token visibility">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+      <div id="login-error" class="login-error hidden"></div>
+      <button class="btn btn-primary login-submit" type="submit" id="login-submit">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span>ورود رمزنگاری‌شده</span>
+      </button>
+      <div class="login-foot">ارتباط کاملاً رمزنگاری‌شده · تانل‌های خارجی سرور بدون دستکاری حفظ می‌شوند</div>
     </form>
   </div>
   <div class="layout">
@@ -36,7 +59,7 @@
         <button data-tab="servers"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg><span class="nav-label">سرورها</span></button>
         <button data-tab="tunnels"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span class="nav-label">تانل‌ها</span></button>
         <button data-tab="topology"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span class="nav-label">توپولوژی شبکه</span></button>
-        <button data-tab="cloudflare"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg><span class="nav-label">Cloudflare DNS</span></button>
+        <button data-tab="cloudflare"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg><span class="nav-label">DNS (CF / Arvan)</span></button>
         <button data-tab="lb"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="3" x2="12" y2="21"/><polyline points="5 8 12 3 19 8"/><path d="M3 16l4-8 4 8a4 4 0 0 1-8 0z"/><path d="M13 16l4-8 4 8a4 4 0 0 1-8 0z"/></svg><span class="nav-label">توزیع بار (Load Balancing)</span></button>
         <button data-tab="backups"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span class="nav-label">پشتیبان‌گیری و بازیابی</span></button>
         <button data-tab="events"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span class="nav-label">مرکز رویدادها</span></button>
@@ -250,6 +273,7 @@
                 <span>تانل‌های قبلی</span>
               </label>
               <button class="btn btn-sm" id="btn-discover-tunnels" type="button">اسکن</button>
+              <button class="btn btn-sm" id="btn-cluster-sync-all" type="button" title="همگام‌سازی فقط تانل‌های مدیریت‌شده راهبان (بدون دست‌زدن به تانل‌های قبلی)">همگام‌سازی همه</button>
               <button class="btn btn-sm" id="btn-open-commands-modal" type="button" style="display:inline-flex;align-items:center;gap:6px;">
                 <span>دستورات ایجنت</span>
                 <span class="pill pill-info" id="commands-count-pill">0</span>
@@ -403,11 +427,18 @@
             <div class="card-head">
               <div style="display:flex;align-items:center;gap:8px;">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
-                <h3 style="margin:0;">حساب‌های Cloudflare (رمزنگاری AES-256-GCM)</h3>
+                <h3 style="margin:0;">حساب‌های DNS: Cloudflare و ArvanCloud (AES-256-GCM)</h3>
               </div>
             </div>
             <div id="cf-accounts"></div>
             <form id="cf-account-form" class="stack-form" style="margin-top:14px;">
+              <div class="field-group">
+                <label>سرویس‌دهنده DNS</label>
+                <select name="provider" id="cf-acc-provider">
+                  <option value="cloudflare">Cloudflare DNS (با رله رمزنگاری‌شده mTLS در قطعی)</option>
+                  <option value="arvancloud">ArvanCloud DNS (ادامه Failover در قطعی بین‌الملل)</option>
+                </select>
+              </div>
               <div class="grid-2" style="gap:10px;">
                 <div class="field-group">
                   <label>نام حساب</label>
@@ -419,15 +450,15 @@
                 </div>
               </div>
               <div class="field-group">
-                <label>Zone ID</label>
-                <input name="zone_id" placeholder="Cloudflare Zone ID" required />
+                <label>Zone ID (برای Cloudflare الزامی؛ برای ArvanCloud اختیاری)</label>
+                <input name="zone_id" placeholder="Cloudflare Zone ID" />
               </div>
               <div class="field-group">
-                <label>API Token (محدود به Zone:DNS:Edit)</label>
+                <label>API Token / Key</label>
                 <input name="api_token" type="password" placeholder="توکن به‌صورت رمزنگاری‌شده ذخیره می‌شود" required />
               </div>
-              <label class="checkbox-row"><input type="checkbox" name="dry_run" checked /> حالت Dry-Run / آزمایشی (بدون تغییر واقعی روی کلودفلر)</label>
-              <button class="btn btn-primary" type="submit">افزودن حساب Cloudflare</button>
+              <label class="checkbox-row"><input type="checkbox" name="dry_run" checked /> حالت Dry-Run / آزمایشی (بدون تغییر واقعی روی DNS)</label>
+              <button class="btn btn-primary" type="submit">افزودن حساب DNS</button>
             </form>
           </div>
           <div class="card">
@@ -467,6 +498,10 @@
                 <div class="field-group">
                   <label>سرور جایگزین (Fallback)</label>
                   <select name="fallback_server_id" id="cf-rec-fallback"></select>
+                </div>
+                <div class="field-group">
+                  <label>وزن Failover</label>
+                  <input name="weight" type="number" min="1" max="100" value="100" />
                 </div>
               </div>
               <div class="form-row" style="margin-bottom:0;">
@@ -893,6 +928,6 @@
       <div class="rahban-modal-body" id="rvm-body"></div>
     </div>
   </div>
-  <script src="app.js?v=20261228u11"></script>
+  <script src="app.js?v=20261231v22"></script>
 </body>
 </html>
