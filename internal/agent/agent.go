@@ -405,6 +405,20 @@ func probeDiscoveredTunnels(ctx context.Context, tuns []models.Tunnel) {
 						continue
 					}
 				}
+				if strings.HasPrefix(t.InterfaceName, "rahban-stealth-") {
+					if ok, rtt, jit, loss, reason := stealthSessionStats(ctx, t.InterfaceName); ok {
+						t.Status = models.TunnelHealthy
+						t.LatencyMs = rtt
+						t.JitterMs = jit
+						t.PacketLossPct = loss
+						t.FailureReason = ""
+					} else {
+						t.Status = models.TunnelDown
+						t.PacketLossPct = 100
+						t.FailureReason = reason
+					}
+					continue
+				}
 				t.Status = models.TunnelHealthy
 				t.FailureReason = ""
 			} else {
@@ -413,6 +427,48 @@ func probeDiscoveredTunnels(ctx context.Context, tuns []models.Tunnel) {
 			}
 		}
 	}
+}
+
+func stealthSessionStats(ctx context.Context, unit string) (ok bool, rtt, jit, loss float64, reason string) {
+	jCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(jCtx, "journalctl", "-u", unit, "-n", "12", "--no-pager", "-q").Output()
+	if err != nil {
+		return false, 0, 0, 100, "journalctl unavailable"
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := lines[i]
+		if !strings.Contains(line, "arbiter status:") {
+			continue
+		}
+		if strings.Contains(line, "active=none") {
+			return false, 0, 0, 100, "no active direct or reverse path"
+		}
+		seg := line
+		if strings.Contains(line, "active=reverse") {
+			if idx := strings.Index(line, "reverse["); idx >= 0 {
+				seg = line[idx:]
+			}
+		} else if idx := strings.Index(line, "direct["); idx >= 0 {
+			seg = line[idx:]
+		}
+		parseFloatAfter := func(key string) float64 {
+			idx := strings.Index(seg, key)
+			if idx < 0 {
+				return 0
+			}
+			rest := seg[idx+len(key):]
+			end := 0
+			for end < len(rest) && ((rest[end] >= '0' && rest[end] <= '9') || rest[end] == '.') {
+				end++
+			}
+			v, _ := strconv.ParseFloat(rest[:end], 64)
+			return v
+		}
+		return true, parseFloatAfter("rtt="), parseFloatAfter("jit="), parseFloatAfter("loss="), ""
+	}
+	return false, 0, 0, 100, "waiting for arbiter handshake"
 }
 
 func (a *Agent) reportCommandResult(ctx context.Context, commandID string, res CommandResult) error {

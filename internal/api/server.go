@@ -2349,8 +2349,10 @@ func (s *Server) handleApplyGlobalTunnel(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	// Dispatch real OS/Backhaul deployment command (with token, tunnel_port, ports, transport, role).
+	dispatchedCount := 0
 	if activeTun != nil {
-		_ = s.dispatchTunnelDeploy(activeTun, "tunnel_create")
+		cmdIDs := s.dispatchTunnelDeploy(activeTun, "tunnel_create")
+		dispatchedCount = len(cmdIDs)
 	} else if len(servers) > 0 {
 		now := time.Now().UTC()
 		for _, srv := range servers {
@@ -2372,13 +2374,14 @@ func (s *Server) handleApplyGlobalTunnel(w http.ResponseWriter, r *http.Request,
 				UpdatedAt: now,
 			})
 		}
+		dispatchedCount = len(servers)
 	}
 
 	s.engine.RecordAudit(p.Name, string(p.Role), "tunnel_apply_global", string(selectedType), "ok", in.TunnelID, r.RemoteAddr)
 	s.engine.RecordEvent(models.Event{
 		Type:     "global_tunnel_applied",
 		Severity: "warning",
-		Message:  "تانل پیش‌فرض روی همه سرورها تنظیم شد: " + string(selectedType),
+		Message:  fmt.Sprintf("تانل %s روی %d سرور انتخاب‌شده صف‌بندی شد", selectedType, dispatchedCount),
 		Details:  "Pre-change backup: " + bkp.ID,
 		Actor:    p.Name,
 	})
@@ -2388,7 +2391,7 @@ func (s *Server) handleApplyGlobalTunnel(w http.ResponseWriter, r *http.Request,
 		"tunnel_type":     selectedType,
 		"tunnel_id":       in.TunnelID,
 		"updated_tunnels": updatedCount,
-		"servers_queued":  len(servers),
+		"servers_queued":  dispatchedCount,
 		"backup_id":       bkp.ID,
 	})
 }
