@@ -441,6 +441,7 @@ WantedBy=multi-user.target
 		}
 		fwdMsg := ""
 		if p["enable_fwd"] == "true" && strings.TrimSpace(p["ports"]) != "" && strings.TrimSpace(p["peer_inner_ip"]) != "" {
+			removeL3PortForwarding(rCtx, iface)
 			if msg, ferr := applyL3PortForwarding(rCtx, iface, p["peer_inner_ip"], p["ports"]); ferr != nil {
 				return CommandResult{Status: "failed", ErrText: fmt.Sprintf("vxlan interface %s up, but port forwarding failed: %s", iface, ferr.Error())}
 			} else if msg != "" {
@@ -589,7 +590,8 @@ WantedBy=multi-user.target
 			return CommandResult{Status: "failed", ErrText: err.Error()}
 		}
 		_, _ = exec.CommandContext(rCtx, "systemctl", "daemon-reload").CombinedOutput()
-		if out, err := exec.CommandContext(rCtx, "systemctl", "enable", "--now", unitName).CombinedOutput(); err != nil {
+		_, _ = exec.CommandContext(rCtx, "systemctl", "enable", "--", unitName).CombinedOutput()
+		if out, err := exec.CommandContext(rCtx, "systemctl", "restart", "--", unitName).CombinedOutput(); err != nil {
 			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
 		}
 		return CommandResult{OK: true, Status: "succeeded", Output: "ssh forward active via " + unitName}
@@ -639,8 +641,35 @@ WantedBy=multi-user.target
 		if target != "" {
 			args += " -targets " + target
 		}
-		if fwd := strings.TrimSpace(p["fwd"]); fwd != "" {
-			args += " -fwd " + fwd
+		// Build multi-port -fwd spec from explicit p["fwd"] or from p["ports"] (auto-skipping tunnel_port to prevent conflicts).
+		fwdSpec := strings.TrimSpace(p["fwd"])
+		if fwdSpec == "" && side == "iran" && strings.TrimSpace(p["ports"]) != "" {
+			var rules []string
+			seenPort := make(map[int]bool)
+			for _, tok := range strings.FieldsFunc(p["ports"], func(r rune) bool { return r == ',' || r == ' ' || r == ';' }) {
+				tok = strings.TrimSpace(tok)
+				if tok == "" {
+					continue
+				}
+				if strings.Contains(tok, "=") {
+					kv := strings.SplitN(tok, "=", 2)
+					lp, lerr := strconv.Atoi(strings.TrimSpace(kv[0]))
+					rp, rerr := strconv.Atoi(strings.TrimSpace(kv[1]))
+					if lerr == nil && rerr == nil && lp >= 1 && lp <= 65535 && rp >= 1 && rp <= 65535 && lp != portNum && !seenPort[lp] {
+						seenPort[lp] = true
+						rules = append(rules, fmt.Sprintf("%d=127.0.0.1:%d", lp, rp))
+					}
+					continue
+				}
+				if pn, perr := strconv.Atoi(tok); perr == nil && pn >= 1 && pn <= 65535 && pn != portNum && !seenPort[pn] {
+					seenPort[pn] = true
+					rules = append(rules, fmt.Sprintf("%d=127.0.0.1:%d", pn, pn))
+				}
+			}
+			fwdSpec = strings.Join(rules, ",")
+		}
+		if fwdSpec != "" {
+			args += " -fwd " + fwdSpec
 		}
 		unitName := fmt.Sprintf("rahban-stealth-%s.service", idRaw)
 		unit := fmt.Sprintf(`[Unit]
@@ -662,10 +691,11 @@ WantedBy=multi-user.target
 			return CommandResult{Status: "failed", ErrText: err.Error()}
 		}
 		_, _ = exec.CommandContext(rCtx, "systemctl", "daemon-reload").CombinedOutput()
-		if out, err := exec.CommandContext(rCtx, "systemctl", "enable", "--now", "--", unitName).CombinedOutput(); err != nil {
+		_, _ = exec.CommandContext(rCtx, "systemctl", "enable", "--", unitName).CombinedOutput()
+		if out, err := exec.CommandContext(rCtx, "systemctl", "restart", "--", unitName).CombinedOutput(); err != nil {
 			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
 		}
-		return CommandResult{OK: true, Status: "succeeded", Output: fmt.Sprintf("rahban-stealth active via %s (dir=%s, ip=%s, pool=%d)", unitName, dirMode, ipMode, poolNum)}
+		return CommandResult{OK: true, Status: "succeeded", Output: fmt.Sprintf("rahban-stealth active via %s (dir=%s, ip=%s, pool=%d, fwd=%s)", unitName, dirMode, ipMode, poolNum, fwdSpec)}
 
 	case "sarab", "paqet":
 		bin := "/usr/local/bin/" + tType
@@ -728,7 +758,8 @@ WantedBy=multi-user.target
 			return CommandResult{Status: "failed", ErrText: err.Error()}
 		}
 		_, _ = exec.CommandContext(rCtx, "systemctl", "daemon-reload").CombinedOutput()
-		if out, err := exec.CommandContext(rCtx, "systemctl", "enable", "--now", unitName).CombinedOutput(); err != nil {
+		_, _ = exec.CommandContext(rCtx, "systemctl", "enable", "--", unitName).CombinedOutput()
+		if out, err := exec.CommandContext(rCtx, "systemctl", "restart", "--", unitName).CombinedOutput(); err != nil {
 			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
 		}
 		return CommandResult{OK: true, Status: "succeeded", Output: tType + " service active via " + unitName}

@@ -2054,17 +2054,21 @@ document.addEventListener("submit", async (ev) => {
     });
     const n = (res.command_ids || []).length;
     const cn = (res.cleanup_cmd_ids || []).length;
+    let doneMsg = "";
     if (res.switched_from) {
-      msg.textContent = currentLang === "en"
+      doneMsg = currentLang === "en"
         ? `Switched ${res.switched_from} → ${newType} (backup: ${res.backup_id}). Cleanup: ${cn}, Deploy: ${n}.`
         : `تغییر پروتکل ${res.switched_from} به ${newType} انجام شد (بکاپ: ${res.backup_id}). حذف قبلی: ${cn} | ساخت جدید: ${n}.`;
     } else {
-      msg.textContent = currentLang === "en"
+      doneMsg = currentLang === "en"
         ? `Saved (backup: ${res.backup_id}). Dispatched ${n} agent command(s).`
         : `ذخیره شد (بکاپ: ${res.backup_id}). ${n} دستور واقعی برای ایجنت ارسال شد.`;
     }
+    msg.textContent = doneMsg;
     if (modal) modal.dataset.origType = newType;
+    closeTunnelEditModal();
     refreshAll();
+    rbAlert(doneMsg);
   } catch (e) {
     msg.textContent = (currentLang === "en" ? "Error: " : "خطا: ") + e.message;
   }

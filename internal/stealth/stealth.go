@@ -854,44 +854,67 @@ func RunDual(cfg DualConfig) error {
 		}
 	}()
 
-	// 4. Optional local TCP forwarder over the arbiter-selected best path
+	// 4. Optional local TCP forwarders (comma-separated "localPort=remoteHost:remotePort") over the arbiter-selected best path
 	if strings.TrimSpace(cfg.FwdSpec) != "" {
-		parts := strings.Split(cfg.FwdSpec, "=")
-		if len(parts) != 2 {
-			return errors.New("invalid -fwd format (expected localPort=targetHost:targetPort)")
-		}
-		localListen := ":" + strings.TrimSpace(parts[0])
-		remoteTarget := strings.TrimSpace(parts[1])
-		ln, err := net.Listen("tcp", localListen)
-		if err != nil {
-			return err
-		}
-		log.Printf("rahban-stealth dual[%s] forwarding %s -> %s (mode=%s)", side, localListen, remoteTarget, dirMode)
-		for {
-			c, err := ln.Accept()
-			if err != nil {
+		rules := strings.Split(cfg.FwdSpec, ",")
+		started := 0
+		for _, rawRule := range rules {
+			rule := strings.TrimSpace(rawRule)
+			if rule == "" {
 				continue
 			}
-			go func(tcpConn net.Conn) {
-				if tcp, ok := tcpConn.(*net.TCPConn); ok {
-					_ = tcp.SetNoDelay(true)
+			parts := strings.SplitN(rule, "=", 2)
+			if len(parts) != 2 {
+				log.Printf("rahban-stealth dual[%s] skipping invalid -fwd rule %q", side, rule)
+				continue
+			}
+			lPort := strings.TrimSpace(parts[0])
+			remoteTarget := strings.TrimSpace(parts[1])
+			if lPort == "" || remoteTarget == "" {
+				continue
+			}
+			localListen := ":" + lPort
+			if strings.Contains(lPort, ":") {
+				localListen = lPort
+			}
+			ln, err := net.Listen("tcp", localListen)
+			if err != nil {
+				log.Printf("rahban-stealth dual[%s] forward listen %s failed: %v", side, localListen, err)
+				continue
+			}
+			started++
+			log.Printf("rahban-stealth dual[%s] forwarding %s -> %s (mode=%s)", side, localListen, remoteTarget, dirMode)
+			go func(listener net.Listener, target string) {
+				for {
+					c, err := listener.Accept()
+					if err != nil {
+						return
+					}
+					go func(tcpConn net.Conn) {
+						if tcp, ok := tcpConn.(*net.TCPConn); ok {
+							_ = tcp.SetNoDelay(true)
+						}
+						mc, _ := arb.pickConn()
+						if mc == nil {
+							_ = tcpConn.Close()
+							return
+						}
+						st, err := mc.openStream(target)
+						if err != nil {
+							_ = tcpConn.Close()
+							return
+						}
+						bridgeStreamTCP(st, tcpConn)
+					}(c)
 				}
-				mc, _ := arb.pickConn()
-				if mc == nil {
-					_ = tcpConn.Close()
-					return
-				}
-				st, err := mc.openStream(remoteTarget)
-				if err != nil {
-					_ = tcpConn.Close()
-					return
-				}
-				bridgeStreamTCP(st, tcpConn)
-			}(c)
+			}(ln, remoteTarget)
+		}
+		if started == 0 {
+			log.Printf("rahban-stealth dual[%s] warning: no valid -fwd listeners started from %q", side, cfg.FwdSpec)
 		}
 	}
 
-	// Headless peer (no local forward): block forever
+	// Keep dual-mode node alive forever
 	select {}
 }
 

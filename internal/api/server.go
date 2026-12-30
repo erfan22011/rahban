@@ -1252,7 +1252,12 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request, p se
 					cid := security.NewID("cmd")
 					_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
 						ID: cid, ServerID: sid, Action: "tunnel_delete",
-						Params: map[string]string{"tunnel_type": string(oldType), "interface_name": oldIface, "rahban_id": t.ID},
+						Params: map[string]string{
+							"tunnel_type":    string(oldType),
+							"interface_name": oldIface,
+							"tunnel_id":      strings.TrimPrefix(strings.TrimPrefix(strings.TrimSuffix(oldIface, ".service"), "rahban-stealth-"), "rahban-bh-"),
+							"rahban_id":      t.ID,
+						},
 						Status: "pending", CreatedAt: now, UpdatedAt: now,
 					})
 					cleanupCmdIDs = append(cleanupCmdIDs, cid)
