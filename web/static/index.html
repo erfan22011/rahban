@@ -937,6 +937,21 @@
       <div class="rahban-modal-body" id="rvm-body"></div>
     </div>
   </div>
-  <script src="app.js?v=20261231v28"></script>
+  <div id="rb-dialog-modal" class="rahban-modal-backdrop hidden" role="dialog" aria-modal="true" style="z-index:10050;">
+    <div class="rahban-modal" style="max-width:440px;width:92%;">
+      <div class="rahban-modal-head">
+        <h3 id="rb-dialog-title">تأیید عملیات</h3>
+        <button class="btn btn-sm" type="button" id="rb-dialog-close">×</button>
+      </div>
+      <div class="rahban-modal-body">
+        <p id="rb-dialog-msg" style="margin:0 0 18px;line-height:1.75;white-space:pre-line;"></p>
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button class="btn btn-sm" type="button" id="rb-dialog-cancel">انصراف</button>
+          <button class="btn btn-sm btn-primary" type="button" id="rb-dialog-ok">تأیید</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="app.js?v=20261231v29"></script>
 </body>
 </html>

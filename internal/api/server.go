@@ -951,6 +951,28 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 		baseParams["role"] = "server"
 		baseParams["token"] = security.RandomToken(16)
 	}
+	if tLowG == "rahban_stealth" {
+		baseParams["side"] = "iran"
+		dirMode := strings.ToLower(strings.TrimSpace(t.StealthDir))
+		if dirMode != "direct" && dirMode != "reverse" {
+			dirMode = "auto"
+		}
+		ipVer := strings.ToLower(strings.TrimSpace(t.IPVersion))
+		if ipVer != "v4" && ipVer != "v6" {
+			ipVer = "dual"
+		}
+		poolN := t.StealthPool
+		if poolN < 1 || poolN > 64 {
+			poolN = 8
+		}
+		baseParams["dir"] = dirMode
+		baseParams["ip_version"] = ipVer
+		baseParams["pool"] = strconv.Itoa(poolN)
+		baseParams["token"] = security.RandomToken(16)
+		if t.TunnelPort <= 0 {
+			baseParams["tunnel_port"] = "24443"
+		}
+	}
 	if t.SourceServerID != "" {
 		cid := security.NewID("cmd")
 		_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
@@ -959,10 +981,10 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 		})
 		cmdIDs = append(cmdIDs, cid)
 	}
-	// Automatically deploy the mirrored peer side for point-to-point kernel tunnels (gre, gre6, gre_link, ipip, sit, vxlan) and frp/paqet
+	// Automatically deploy the mirrored peer side for point-to-point kernel tunnels (gre, gre6, gre_link, ipip, sit, vxlan), frp/paqet, and rahban_stealth
 	if t.TargetServerID != "" && t.TargetServerID != t.SourceServerID {
 		tLower := strings.ToLower(string(t.Type))
-		if tLower == "gre" || tLower == "gre6" || tLower == "gre_link" || tLower == "ipip" || tLower == "sit" || tLower == "vxlan" || tLower == "frp" || tLower == "paqet" {
+		if tLower == "gre" || tLower == "gre6" || tLower == "gre_link" || tLower == "ipip" || tLower == "sit" || tLower == "vxlan" || tLower == "frp" || tLower == "paqet" || tLower == "rahban_stealth" {
 			peerParams := make(map[string]string, len(baseParams))
 			for k, v := range baseParams {
 				peerParams[k] = v
@@ -972,6 +994,9 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 			peerParams["enable_fwd"] = dstEnableFwd
 			if tLower == "frp" || tLower == "paqet" {
 				peerParams["role"] = "client"
+			}
+			if tLower == "rahban_stealth" {
+				peerParams["side"] = "eu"
 			}
 			if dstCIDR != "" {
 				peerParams["tunnel_cidr"] = dstCIDR

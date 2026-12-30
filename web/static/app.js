@@ -1,3 +1,47 @@
+// Custom glassmorphic in-page dialog (replaces ALL raw browser await rbAlert()/await rbConfirm())
+function rbDialog(message, opts = {}) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById("rb-dialog-modal");
+    if (!modal) { resolve(!!opts.isAlert); return; }
+    const titleEl = document.getElementById("rb-dialog-title");
+    const msgEl = document.getElementById("rb-dialog-msg");
+    const okBtn = document.getElementById("rb-dialog-ok");
+    const cancelBtn = document.getElementById("rb-dialog-cancel");
+    const closeBtn = document.getElementById("rb-dialog-close");
+    const en = (typeof currentLang !== "undefined" && currentLang === "en");
+    if (titleEl) titleEl.textContent = opts.title || (opts.isAlert ? (en ? "Notice" : "اعلان") : (en ? "Confirm Action" : "تأیید عملیات"));
+    if (msgEl) msgEl.textContent = String(message ?? "");
+    if (okBtn) okBtn.textContent = opts.okText || (opts.isAlert ? (en ? "OK" : "باشه") : (en ? "Confirm" : "تأیید"));
+    if (cancelBtn) {
+      cancelBtn.textContent = opts.cancelText || (en ? "Cancel" : "انصراف");
+      cancelBtn.style.display = opts.isAlert ? "none" : "";
+    }
+    const done = (val) => {
+      modal.classList.add("hidden");
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      closeBtn.onclick = null;
+      modal.onclick = null;
+      document.removeEventListener("keydown", onKey);
+      resolve(val);
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") done(false);
+      else if (ev.key === "Enter") done(true);
+    };
+    okBtn.onclick = () => done(true);
+    cancelBtn.onclick = () => done(false);
+    closeBtn.onclick = () => done(false);
+    modal.onclick = (ev) => { if (ev.target === modal) done(false); };
+    document.addEventListener("keydown", onKey);
+    modal.classList.remove("hidden");
+    setTimeout(() => okBtn?.focus(), 20);
+  });
+}
+const rbAlert = (msg, title) => rbDialog(msg, { isAlert: true, title });
+const rbConfirm = (msg, title) => rbDialog(msg, { isAlert: false, title });
+window.alert = (msg) => { rbAlert(msg); };
+
 const i18n = {
   fa: {
     dir: "rtl",
@@ -1250,16 +1294,19 @@ async function applyGlobalTunnel(ev) {
     out.textContent = currentLang === "en" ? "Select a tunnel or protocol first." : "ابتدا یک تانل یا پروتکل را انتخاب کنید.";
     return;
   }
-  if (!confirm(currentLang === "en" ? "Confirm applying these tunnel settings across all servers?" : "آیا از اعمال نهایی این تانل و مقادیر روی همه سرورها مطمئن هستید؟")) return;
+  if (!await rbConfirm(currentLang === "en" ? "Confirm applying these tunnel settings across all servers?" : "آیا از اعمال نهایی این تانل و مقادیر روی همه سرورها مطمئن هستید؟")) return;
   try {
     const res = await api("/api/v1/tunnels/apply-global", {
       method: "POST",
       body: JSON.stringify(payload),
     });
-    out.textContent = currentLang === "en"
+    const doneMsg = currentLang === "en"
       ? `Applied ${res.tunnel_type} across ${res.servers_queued} server(s) (Backup: ${res.backup_id}).`
       : `تانل ${res.tunnel_type} روی ${res.servers_queued} سرور ثبت و صف‌بندی شد (بکاپ: ${res.backup_id}).`;
+    out.textContent = doneMsg;
+    if (typeof closeTunnelWizardModal === "function") closeTunnelWizardModal();
     refreshAll();
+    rbAlert(doneMsg);
   } catch (e) {
     out.textContent = e.message;
   }
@@ -1684,12 +1731,12 @@ document.addEventListener("click", async (ev) => {
   const act = btn.getAttribute("data-cl-act");
   const id = btn.getAttribute("data-cl-id");
   if (!act || !id) return;
-  if (act === "revoke" && !confirm(currentLang === "en" ? "Revoke node membership and isolate it from traffic?" : "عضویت این نود لغو و از ترافیک ایزوله شود؟")) return;
+  if (act === "revoke" && !await rbConfirm(currentLang === "en" ? "Revoke node membership and isolate it from traffic?" : "عضویت این نود لغو و از ترافیک ایزوله شود؟")) return;
   try {
     await api(`/api/v1/cluster/nodes/${encodeURIComponent(id)}/${encodeURIComponent(act)}`, { method: "POST", body: "{}" });
     refreshAll();
   } catch (e) {
-    alert(e.message);
+    await rbAlert(e.message);
   }
 });
 
@@ -1777,7 +1824,7 @@ document.getElementById("btn-open-ev-modal")?.addEventListener("click", async ()
     const filtered = filterByDayBucket(fresh || [], (e) => e.created_at, evDayFilter).slice(0, n);
     openRecordsModal(currentLang === "en" ? `Events (${filtered.length} shown)` : `نمایش ${filtered.length} رویداد اخیر`, buildEventItemsHtml(filtered));
   } catch (e) {
-    alert(e.message);
+    await rbAlert(e.message);
   }
 });
 
@@ -1868,7 +1915,7 @@ async function saveServer(ev) {
     const msg = res.ssh_reachable
       ? (currentLang === "en" ? `Server saved. SSH port reachable (${Number(res.latency_ms || 0).toFixed(1)} ms).` : `سرور ثبت شد. پورت SSH در دسترس است (${Number(res.latency_ms || 0).toFixed(1)} ms).`)
       : (currentLang === "en" ? "Server saved, but SSH port is currently unreachable." : "سرور ثبت شد، اما پورت SSH فعلاً در دسترس نیست.");
-    alert(msg);
+    await rbAlert(msg);
   }
   closeServerForm();
   refreshAll();
@@ -1882,23 +1929,23 @@ async function toggleServerAutoHeal(id, enabled) {
 }
 async function syncServer(id) {
   await api(`/api/v1/servers/${encodeURIComponent(id)}/sync`, { method: "POST" });
-  alert(currentLang === "en" ? "Sync & health verification queued." : "دستور سینک و بررسی سلامت سرور ثبت شد.");
+  await rbAlert(currentLang === "en" ? "Sync & health verification queued." : "دستور سینک و بررسی سلامت سرور ثبت شد.");
   refreshAll();
 }
 async function upgradeAgent(id) {
-  if (!confirm(currentLang === "en"
+  if (!await rbConfirm(currentLang === "en"
     ? "Upgrade sentinel-agent on this server via stored SSH credentials?"
     : "آیا می‌خواهید ایجنت (sentinel-agent) روی این سرور با اطلاعات SSH ذخیره‌شده ارتقا یابد؟ (پس از این، آپدیت‌های بعدی به‌صورت خودکار روی mTLS انجام می‌شوند)")) return;
   try {
     const res = await api(`/api/v1/servers/${encodeURIComponent(id)}/upgrade-agent`, { method: "POST" });
-    alert((currentLang === "en" ? "Agent upgrade result: " : "نتیجه ارتقای ایجنت: ") + (res.message || res.status || "ok"));
+    await rbAlert((currentLang === "en" ? "Agent upgrade result: " : "نتیجه ارتقای ایجنت: ") + (res.message || res.status || "ok"));
   } catch (e) {
-    alert((currentLang === "en" ? "Agent upgrade failed: " : "خطا در ارتقای ایجنت: ") + e.message);
+    await rbAlert((currentLang === "en" ? "Agent upgrade failed: " : "خطا در ارتقای ایجنت: ") + e.message);
   }
   refreshAll();
 }
 async function deleteServer(id) {
-  if (!confirm(currentLang === "en" ? "Delete this server? (An encrypted backup will be saved first)" : "آیا از حذف این سرور مطمئن هستید؟ (ابتدا بکاپ رمزنگاری‌شده ذخیره می‌شود)")) return;
+  if (!await rbConfirm(currentLang === "en" ? "Delete this server? (An encrypted backup will be saved first)" : "آیا از حذف این سرور مطمئن هستید؟ (ابتدا بکاپ رمزنگاری‌شده ذخیره می‌شود)")) return;
   await api(`/api/v1/servers/${encodeURIComponent(id)}`, { method: "DELETE" });
   refreshAll();
 }
@@ -1911,10 +1958,10 @@ async function recoverSrv(id) {
   await api(`/api/v1/servers/${encodeURIComponent(id)}/recover`, { method: "POST" });
   refreshAll();
 }
-function openEditTunnel(id) {
+async function openEditTunnel(id) {
   const t = (lastTunnelsCache || []).find((x) => x.id === id);
   if (!t) return;
-  if (t.discovered && !confirm(currentLang === "en"
+  if (t.discovered && !await rbConfirm(currentLang === "en"
     ? `This tunnel (${t.name}) was pre-existing on the server. Allow Rahban to edit it?`
     : `این تانل (${t.name}) از قبل روی سرور وجود داشته است. آیا اجازه می‌دهید راهبان آن را ویرایش کند؟`)) return;
   const modal = document.getElementById("tunnel-edit-modal");
@@ -1983,7 +2030,7 @@ document.addEventListener("submit", async (ev) => {
   const origType = modal?.dataset?.origType || "";
   const newType = document.getElementById("te-type").value.trim();
   if (origType && newType && origType !== newType) {
-    const ok = confirm(currentLang === "en"
+    const ok = await rbConfirm(currentLang === "en"
       ? `Switch tunnel protocol from ${origType} to ${newType}?\n\nThe old tunnel/service will be safely deleted on both servers, the new one will be deployed, and port forwarding will be re-applied.`
       : `آیا از تغییر پروتکل تانل از «${origType}» به «${newType}» مطمئن هستید؟\n\nتانل قبلی به‌صورت امن از روی دو سرور حذف می‌شود، تانل جدید ساخته خواهد شد و پورت‌فورواردها مجدداً اعمال می‌شوند.`);
     if (!ok) return;
@@ -2026,7 +2073,7 @@ document.addEventListener("submit", async (ev) => {
 
 async function healTunnel(id) {
   const t = (lastTunnelsCache || []).find((x) => x.id === id);
-  if (t && t.discovered && !confirm(currentLang === "en"
+  if (t && t.discovered && !await rbConfirm(currentLang === "en"
     ? `This tunnel (${t.name}) was pre-existing on the server. Allow Rahban to restart/heal it?`
     : `این تانل (${t.name}) از قبل روی سرور وجود داشته است. آیا اجازهٔ خودترمیمی/ری‌استارت آن را می‌دهید؟`)) return;
   await api(`/api/v1/tunnels/${encodeURIComponent(id)}/heal`, { method: "POST" });
@@ -2034,12 +2081,12 @@ async function healTunnel(id) {
 }
 async function activateTunnel(id) {
   await api(`/api/v1/tunnels/${encodeURIComponent(id)}/activate`, { method: "POST" });
-  alert(currentLang === "en" ? "Primary path switched (after backup)." : "مسیر اصلی با موفقیت (پس از بکاپ‌گیری) به این تانل منتقل شد.");
+  await rbAlert(currentLang === "en" ? "Primary path switched (after backup)." : "مسیر اصلی با موفقیت (پس از بکاپ‌گیری) به این تانل منتقل شد.");
   refreshAll();
 }
 async function toggleTunnel(id, disable) {
   const t = (lastTunnelsCache || []).find((x) => x.id === id);
-  if (t && t.discovered && !confirm(currentLang === "en"
+  if (t && t.discovered && !await rbConfirm(currentLang === "en"
     ? `This tunnel (${t.name}) was pre-existing on the server. Allow Rahban to ${disable ? "pause" : "restore"} it?`
     : `این تانل (${t.name}) از قبل روی سرور وجود داشته است. آیا اجازه می‌دهید وضعیت آن تغییر کند؟`)) return;
   await api(`/api/v1/tunnels/${encodeURIComponent(id)}/toggle`, {
@@ -2051,14 +2098,14 @@ async function toggleTunnel(id, disable) {
 async function deleteTunnel(id) {
   const t = (lastTunnelsCache || []).find((x) => x.id === id);
   if (t && t.discovered) {
-    if (!confirm(currentLang === "en"
+    if (!await rbConfirm(currentLang === "en"
       ? `Remove pre-existing tunnel (${t.name}) from Rahban list? (It will NOT be deleted from the server OS.)`
       : `آیا تانل شناسایی‌شده (${t.name}) از لیست راهبان حذف شود؟ (برای امنیت، سرویس اصلی روی سیستم‌عامل سرور دست‌نخورده باقی می‌ماند.)`)) return;
     await api(`/api/v1/tunnels/${encodeURIComponent(id)}`, { method: "DELETE" });
     refreshAll();
     return;
   }
-  if (!confirm(currentLang === "en" ? "Delete this tunnel? (An encrypted backup will be saved first)" : "آیا از حذف این تانل مطمئن هستید؟ (ابتدا بکاپ رمزنگاری‌شده ذخیره می‌شود)")) return;
+  if (!await rbConfirm(currentLang === "en" ? "Delete this tunnel? (An encrypted backup will be saved first)" : "آیا از حذف این تانل مطمئن هستید؟ (ابتدا بکاپ رمزنگاری‌شده ذخیره می‌شود)")) return;
   await api(`/api/v1/tunnels/${encodeURIComponent(id)}`, { method: "DELETE" });
   refreshAll();
 }
@@ -2111,19 +2158,19 @@ async function addCFAccount(ev) {
   refreshAll();
 }
 async function deleteDNSAccount(id) {
-  if (!confirm(currentLang === "en" ? "Delete this DNS account?" : "آیا از حذف این حساب DNS مطمئن هستید؟")) return;
+  if (!await rbConfirm(currentLang === "en" ? "Delete this DNS account?" : "آیا از حذف این حساب DNS مطمئن هستید؟")) return;
   await api(`/api/v1/cloudflare/accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
   refreshAll();
 }
 async function deleteDNSRecord(id) {
-  if (!confirm(currentLang === "en" ? "Delete this DNS record?" : "آیا از حذف این رکورد DNS مطمئن هستید؟")) return;
+  if (!await rbConfirm(currentLang === "en" ? "Delete this DNS record?" : "آیا از حذف این رکورد DNS مطمئن هستید؟")) return;
   await api(`/api/v1/cloudflare/records/${encodeURIComponent(id)}`, { method: "DELETE" });
   refreshAll();
 }
 async function clusterSyncAll() {
-  if (!confirm(currentLang === "en" ? "Sync all Rahban-managed tunnels across servers? (Pre-existing tunnels will NOT be touched.)" : "همگام‌سازی یک‌کلیک فقط برای تانل‌های مدیریت‌شده راهبان انجام شود؟ (تانل‌های قبلی/خارجی دست‌نخورده می‌مانند)")) return;
+  if (!await rbConfirm(currentLang === "en" ? "Sync all Rahban-managed tunnels across servers? (Pre-existing tunnels will NOT be touched.)" : "همگام‌سازی یک‌کلیک فقط برای تانل‌های مدیریت‌شده راهبان انجام شود؟ (تانل‌های قبلی/خارجی دست‌نخورده می‌مانند)")) return;
   const res = await api("/api/v1/cluster/sync-all", { method: "POST" });
-  alert(currentLang === "en"
+  await rbAlert(currentLang === "en"
     ? `Synced ${res.managed_tunnels} managed tunnel(s), queued ${res.commands_queued} command(s).`
     : `${res.managed_tunnels} تانل مدیریت‌شده همگام‌سازی و ${res.commands_queued} دستور در صف قرار گرفت.`);
   refreshAll();
@@ -2159,12 +2206,12 @@ async function switchDNS(id) {
     method: "POST",
     body: JSON.stringify({ new_content: ip, reason: "manual dashboard switch" }),
   });
-  alert(res.message);
+  await rbAlert(res.message);
   refreshAll();
 }
 async function rollbackDNS(id) {
   const res = await api(`/api/v1/cloudflare/records/${encodeURIComponent(id)}/rollback`, { method: "POST" });
-  alert(res.message);
+  await rbAlert(res.message);
   refreshAll();
 }
 async function saveLB() {
@@ -2181,11 +2228,11 @@ async function createBackup() {
 }
 async function verifyBkp(id) {
   const rec = await api(`/api/v1/backups/${encodeURIComponent(id)}/verify`, { method: "POST" });
-  alert("وضعیت تأیید یکپارچگی: " + rec.status);
+  await rbAlert("وضعیت تأیید یکپارچگی: " + rec.status);
   refreshAll();
 }
 async function restoreBkp(id) {
-  if (!confirm("آیا از بازیابی این نسخه پشتیبان مطمئن هستید؟")) return;
+  if (!await rbConfirm("آیا از بازیابی این نسخه پشتیبان مطمئن هستید؟")) return;
   await api(`/api/v1/backups/${encodeURIComponent(id)}/restore`, { method: "POST" });
   refreshAll();
 }
@@ -2209,7 +2256,7 @@ async function saveSettings(ev) {
   st.recovery.require_backup_first = f.get("bkp_first") === "on";
   st.recovery.auto_return_to_standby = f.get("to_standby") === "on";
   await api("/api/v1/settings", { method: "PUT", body: JSON.stringify(st) });
-  alert("تنظیمات حرفه‌ای با موفقیت ذخیره شد.");
+  await rbAlert("تنظیمات حرفه‌ای با موفقیت ذخیره شد.");
   refreshAll();
 }
 
@@ -2248,9 +2295,9 @@ async function submitSSL(ev) {
       }),
     });
     document.getElementById("ssl-status-text").textContent = `${st.domain} (${st.mode}) — ${st.message}`;
-    alert("SSL با موفقیت روی پنل فعال شد.");
+    await rbAlert("SSL با موفقیت روی پنل فعال شد.");
   } catch (e) {
-    alert("خطا در صدور SSL: " + e.message);
+    await rbAlert("خطا در صدور SSL: " + e.message);
   }
 }
 
@@ -2274,7 +2321,7 @@ async function saveNotifications(ev) {
       backup_report_hours: Number(f.get("backup_report_hours") || 12),
     }),
   });
-  alert("تنظیمات اعلان ذخیره شد.");
+  await rbAlert("تنظیمات اعلان ذخیره شد.");
 }
 
 async function saveProvider(ev) {
@@ -2290,7 +2337,7 @@ async function saveProvider(ev) {
       endpoint: f.get("endpoint"),
     }),
   });
-  alert("تنظیمات Provider OOB ذخیره شد.");
+  await rbAlert("تنظیمات Provider OOB ذخیره شد.");
 }
 
 async function runProvision(ev) {
@@ -2592,7 +2639,7 @@ async function saveTrafficSplit() {
     lastSplitCache = res;
     renderTrafficSplit(res);
   } catch (e) {
-    alert("خطا: " + e.message);
+    await rbAlert("خطا: " + e.message);
   }
 }
 
@@ -2766,7 +2813,7 @@ syncDNSProviderUI();
       refreshAll();
     } catch (e) {
       el.checked = !el.checked;
-      alert(e.message);
+      await rbAlert(e.message);
     }
   });
 })();
@@ -2911,7 +2958,7 @@ document.getElementById("traffic-audit-form")?.addEventListener("submit", async 
     ev.target.reset();
     loadTrafficAudit();
   } catch (e) {
-    alert((currentLang === "en" ? "Error: " : "خطا: ") + e.message);
+    await rbAlert((currentLang === "en" ? "Error: " : "خطا: ") + e.message);
   }
 });
 
