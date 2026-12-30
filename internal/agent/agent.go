@@ -3,10 +3,13 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -198,16 +201,71 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 	defer resp.Body.Close()
 
 	var reply struct {
-		Status   string                `json:"status"`
-		Commands []models.AgentCommand `json:"commands"`
+		Status      string                `json:"status"`
+		Commands    []models.AgentCommand `json:"commands"`
+		AgentSHA256 string                `json:"agent_sha256"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&reply); err == nil && len(reply.Commands) > 0 {
-		for _, cmd := range reply.Commands {
-			res := ExecuteCommandStructured(ctx, cmd)
-			_ = a.reportCommandResult(ctx, cmd.ID, res)
+	if err := json.NewDecoder(resp.Body).Decode(&reply); err == nil {
+		if len(reply.Commands) > 0 {
+			for _, cmd := range reply.Commands {
+				res := ExecuteCommandStructured(ctx, cmd)
+				_ = a.reportCommandResult(ctx, cmd.ID, res)
+			}
+		}
+		if len(reply.AgentSHA256) == 64 && runtime.GOOS == "linux" {
+			go a.maybeSelfUpdate(ctx, strings.ToLower(strings.TrimSpace(reply.AgentSHA256)))
 		}
 	}
 	return nil
+}
+
+// maybeSelfUpdate securely downloads a newer sentinel-agent binary from the Master Core over
+// mTLS 1.3, verifies the exact SHA-256 hash before replacing /usr/local/bin/sentinel-agent
+// atomically, and exits 0 so systemd (Restart=always) restarts on the updated version.
+func (a *Agent) maybeSelfUpdate(ctx context.Context, wantSHA string) {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	curBytes, err := os.ReadFile(exe)
+	if err != nil {
+		return
+	}
+	curSum := sha256.Sum256(curBytes)
+	if hex.EncodeToString(curSum[:]) == wantSHA {
+		return
+	}
+	uCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(uCtx, http.MethodGet, a.cfg.CoreURL+"/api/v1/agent/binary", nil)
+	if err != nil {
+		return
+	}
+	resp, err := a.httpClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		return
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if err != nil || len(data) < 1<<20 {
+		return
+	}
+	gotSum := sha256.Sum256(data)
+	if hex.EncodeToString(gotSum[:]) != wantSHA {
+		return // Integrity check failed; refuse to overwrite binary
+	}
+	tmp := exe + ".rahban-update"
+	if err := os.WriteFile(tmp, data, 0o755); err != nil {
+		return
+	}
+	if err := os.Rename(tmp, exe); err != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	os.Exit(0) // systemd Restart=always cleanly boots the new verified binary
 }
 
 var pingTimeRe = regexp.MustCompile(`time=([0-9]+(?:\.[0-9]+)?)`)

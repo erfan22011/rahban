@@ -10,7 +10,7 @@ const i18n = {
       servers: "سرورها",
       tunnels: "تانل‌ها",
       topology: "توپولوژی شبکه",
-      cloudflare: "Cloudflare DNS",
+      cloudflare: "DNS (CF / Arvan)",
       lb: "توزیع بار (LB)",
       backups: "پشتیبان‌گیری",
       events: "مرکز رویدادها",
@@ -22,7 +22,7 @@ const i18n = {
       servers: ["مدیریت سرورها", "وضعیت سلامت، منابع و شبیه‌سازی Failover و بازگشت به Standby"],
       tunnels: ["تانل‌ها و مسیرها", "کشف خودکار و خودترمیمی تانل‌های WireGuard، Gaming WG، Local-IP، IPX، TLS و سایر تانل‌ها"],
       topology: ["توپولوژی پویای شبکه", "گراف زنده ارتباط بین سرورها و کیفیت مسیرهای اصلی و پشتیبان"],
-      cloudflare: ["Cloudflare DNS", "تعویض خودکار و دستی رکورد ساب‌دامنه‌ها با Rollback و رمزنگاری توکن"],
+      cloudflare: ["DNS (Cloudflare & ArvanCloud)", "تعویض خودکار و دستی رکورد ساب‌دامنه‌ها با رله رمزنگاری‌شده mTLS، حفاظت ۱۰ دقیقه‌ای و Rollback"],
       lb: ["توزیع بار چندسروری", "به‌صورت پیش‌فرض خاموش است؛ فقط با فعال‌سازی صریح اعمال می‌شود"],
       backups: ["پشتیبان‌گیری و بازیابی", "Snapshotهای رمزنگاری‌شده با AES-256-GCM و تأیید صحت SHA-256"],
       events: ["مرکز رویدادها", "هشدارها، تغییرات مسیر، Failover و عملیات امنیتی"],
@@ -65,7 +65,7 @@ const i18n = {
       servers: "Servers",
       tunnels: "Tunnels",
       topology: "Topology",
-      cloudflare: "Cloudflare DNS",
+      cloudflare: "DNS (CF / Arvan)",
       lb: "Load Balancing",
       backups: "Backups",
       events: "Event Center",
@@ -77,7 +77,7 @@ const i18n = {
       servers: ["Server Inventory", "Health status, resources, failover controls & standby recovery"],
       tunnels: ["Tunnels & Paths", "Multi-protocol discovery, live throughput & manual path switching"],
       topology: ["Network Topology", "Dynamic live graph of servers, primary & backup tunnel routes"],
-      cloudflare: ["Cloudflare DNS", "Automatic & manual subdomain record switching with instant rollback"],
+      cloudflare: ["DNS (Cloudflare & ArvanCloud)", "Automatic & manual DNS failover with encrypted mTLS relay, 10m grace period, and rollback"],
       lb: ["Load Balancing", "Disabled by default; enable explicitly for multi-server distribution"],
       backups: ["Backup & Restore", "AES-256-GCM encrypted snapshots with SHA-256 verification"],
       events: ["Event Center", "Alerts, route changes, failover & security audit events"],
@@ -233,9 +233,9 @@ function applyThemeAndLang() {
   setText("#ta-lbl-anom", "هشدار ضریب دیتاسنتر", "Billing Ratio Alerts");
   setText("#ta-submit-btn", "ثبت و محاسبه", "Record & Audit");
   const cfHeads = document.querySelectorAll("#tab-cloudflare h3");
-  if (cfHeads[0]) cfHeads[0].textContent = en ? "Cloudflare Accounts (AES-256-GCM Encrypted)" : "حساب‌های Cloudflare (رمزنگاری AES-256-GCM)";
+  if (cfHeads[0]) cfHeads[0].textContent = en ? "DNS Accounts (Cloudflare & ArvanCloud)" : "حساب‌های DNS (Cloudflare & ArvanCloud)";
   if (cfHeads[1]) cfHeads[1].textContent = en ? "Subdomain Records & Auto-Failover" : "رکوردهای ساب‌دامنه و تعویض خودکار";
-  setText("#cf-account-form button[type='submit']", "افزودن حساب Cloudflare", "Add Cloudflare Account");
+  setText("#cf-account-form button[type='submit']", "افزودن حساب DNS", "Add DNS Account");
   setText("#cf-record-form button[type='submit']", "ثبت رکورد DNS", "Save DNS Record");
   const tzBtn = document.getElementById("btn-tz-toggle");
   if (tzBtn) tzBtn.textContent = currentTZ === "Asia/Tehran" ? (en ? "Tehran (IRST)" : "تهران (IRST)") : "UTC";
@@ -1548,8 +1548,8 @@ function renderCloudflare(accs, recs) {
     cfAccBox.innerHTML = `
       <div class="empty-state">
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
-        <strong>${currentLang === "en" ? "No Cloudflare account connected" : "هنوز حساب Cloudflare متصل نشده است"}</strong>
-        <span class="muted">${currentLang === "en" ? "Add a Zone ID and DNS:Edit API Token below (encrypted with AES-256-GCM)." : "از فرم پایین Zone ID و توکن DNS:Edit را اضافه کنید (ذخیره رمزنگاری‌شده AES-256-GCM)."}</span>
+        <strong>${currentLang === "en" ? "No DNS account connected" : "هنوز حساب DNS متصل نشده است"}</strong>
+        <span class="muted">${currentLang === "en" ? "Add a Cloudflare or ArvanCloud account below (stored encrypted with AES-256-GCM)." : "از فرم پایین یک حساب Cloudflare یا ArvanCloud اضافه کنید (ذخیره رمزنگاری‌شده AES-256-GCM)."}</span>
       </div>`;
   } else {
     cfAccBox.innerHTML = accs.map((a) => {
@@ -2714,6 +2714,27 @@ document.getElementById("login-eye-btn")?.addEventListener("click", () => {
   if (!inp) return;
   inp.type = inp.type === "password" ? "text" : "password";
 });
+function syncDNSProviderUI() {
+  const sel = document.getElementById("cf-acc-provider");
+  const zoneGrp = document.getElementById("cf-zone-group");
+  const zoneInp = document.getElementById("cf-zone-input");
+  const tokLbl = document.getElementById("cf-token-label");
+  const tokInp = document.getElementById("cf-token-input");
+  const hint = document.getElementById("cf-provider-hint");
+  if (!sel) return;
+  const isArvan = sel.value === "arvancloud";
+  if (zoneGrp) zoneGrp.classList.toggle("hidden", isArvan);
+  if (zoneInp) zoneInp.required = !isArvan;
+  if (tokLbl) tokLbl.textContent = isArvan ? "ArvanCloud API Key" : "API Token (محدود به Zone:DNS:Edit)";
+  if (tokInp) tokInp.placeholder = isArvan ? "کلید API آروان به‌صورت رمزنگاری‌شده ذخیره می‌شود" : "توکن کلودفلر به‌صورت رمزنگاری‌شده ذخیره می‌شود";
+  if (hint) {
+    hint.textContent = isArvan
+      ? "پشتیبانی کامل داخل ایران: حتی در زمان قطع اینترنت بین‌الملل، Failover رکوردهای آروان بدون توقف ادامه می‌یابد."
+      : "در صورت قطع دسترسی مستقیم به Cloudflare، درخواست به‌صورت رمزنگاری‌شده از ایجنت متصل ارسال می‌شود.";
+  }
+}
+document.getElementById("cf-acc-provider")?.addEventListener("change", syncDNSProviderUI);
+syncDNSProviderUI();
 (async () => {
   const el = document.getElementById("toggle-discover-ext");
   if (!el) return;

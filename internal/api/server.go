@@ -2,8 +2,11 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -204,6 +207,7 @@ func (s *Server) registerRoutes(staticDir string) {
 	s.agentMux.HandleFunc("POST /api/v1/enrollment/register", s.handleEnrollmentRegister)
 	s.agentMux.HandleFunc("POST /api/v1/agent/heartbeat", s.handleAgentHeartbeat)
 	s.agentMux.HandleFunc("POST /api/v1/agent/command-result", s.handleAgentCommandResult)
+	s.agentMux.HandleFunc("GET /api/v1/agent/binary", s.handleAgentBinary)
 
 	// Static dashboard
 	if staticDir != "" {
@@ -3510,10 +3514,53 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		(cur.MembershipState != models.MembershipRevoked && cur.MembershipState != models.MembershipRemoved) {
 		cmds = s.engine.Store.ClaimPendingCommands(in.ServerID)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	reply := map[string]any{
 		"status":   "ok",
 		"commands": cmds,
-	})
+	}
+	if sum := currentAgentBinarySHA256(); sum != "" {
+		reply["agent_sha256"] = sum
+	}
+	writeJSON(w, http.StatusOK, reply)
+}
+
+func currentAgentBinarySHA256() string {
+	f, err := os.Open("/usr/local/bin/sentinel-agent")
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// handleAgentBinary serves the Master Core's sentinel-agent binary strictly over mTLS 1.3
+// to authenticated, non-revoked agents, along with its SHA-256 checksum header.
+func (s *Server) handleAgentBinary(w http.ResponseWriter, r *http.Request) {
+	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mTLS client certificate required"})
+		return
+	}
+	certCN := r.TLS.VerifiedChains[0][0].Subject.CommonName
+	srv, ok := s.engine.Store.GetServer(certCN)
+	if !ok || srv.MembershipState == models.MembershipRevoked || srv.MembershipState == models.MembershipRemoved {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "unauthorized agent"})
+		return
+	}
+	binPath := "/usr/local/bin/sentinel-agent"
+	data, err := os.ReadFile(binPath)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "agent binary not available on core"})
+		return
+	}
+	sum := sha256.Sum256(data)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Rahban-SHA256", hex.EncodeToString(sum[:]))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 func (s *Server) handleListCommands(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
