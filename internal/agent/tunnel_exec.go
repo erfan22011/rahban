@@ -596,14 +596,6 @@ WantedBy=multi-user.target
 
 	case "sarab", "paqet":
 		bin := "/usr/local/bin/" + tType
-		if tType == "paqet" {
-			if err := ensureBinaryInstalled(ctx, "paqet"); err != nil {
-				return CommandResult{Status: "failed", ErrText: "paqet auto-install failed: " + err.Error()}
-			}
-		}
-		if _, err := os.Stat(bin); err != nil {
-			return CommandResult{Status: "failed", ErrText: fmt.Sprintf("binary_missing: %s not installed at %s (install official binary first)", tType, bin)}
-		}
 		idRaw := strings.TrimSpace(p["tunnel_id"])
 		if idRaw == "" {
 			idRaw = iface
@@ -612,8 +604,36 @@ WantedBy=multi-user.target
 			return CommandResult{Status: "failed", ErrText: "invalid " + tType + " tunnel id"}
 		}
 		cfgPath := filepath.Join("/etc/rahban", tType, idRaw+".yaml")
-		if _, err := os.Stat(cfgPath); err != nil {
-			return CommandResult{Status: "failed", ErrText: fmt.Sprintf("%s config not staged at %s", tType, cfgPath)}
+		if tType == "paqet" {
+			if err := ensureBinaryInstalled(ctx, "paqet"); err != nil {
+				return CommandResult{Status: "failed", ErrText: "paqet auto-install failed: " + err.Error()}
+			}
+			role := strings.ToLower(strings.TrimSpace(p["role"]))
+			if role != "client" {
+				role = "server"
+			}
+			portNum, perr := strconv.Atoi(strings.TrimSpace(p["tunnel_port"]))
+			if perr != nil || portNum < 1 || portNum > 65535 {
+				portNum = 9999
+			}
+			key := strings.TrimSpace(p["token"])
+			if key == "" {
+				key = "rahban-paqet-" + idRaw
+			}
+			if err := writePaqetConfig(rCtx, cfgPath, role, remoteIP, portNum, key, p["ports"]); err != nil {
+				return CommandResult{Status: "failed", ErrText: "failed to generate paqet config: " + err.Error()}
+			}
+		} else {
+			if _, err := os.Stat(bin); err != nil {
+				return CommandResult{Status: "failed", ErrText: fmt.Sprintf("binary_missing: %s not installed at %s (proprietary external engine)", tType, bin)}
+			}
+			if _, err := os.Stat(cfgPath); err != nil {
+				return CommandResult{Status: "failed", ErrText: fmt.Sprintf("%s config not staged at %s", tType, cfgPath)}
+			}
+		}
+		execArgs := fmt.Sprintf("%s -c %s", bin, cfgPath)
+		if tType == "paqet" {
+			execArgs = fmt.Sprintf("%s run -c %s", bin, cfgPath)
 		}
 		unitName := fmt.Sprintf("rahban-%s-%s.service", tType, idRaw)
 		unit := fmt.Sprintf(`[Unit]
@@ -623,14 +643,14 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=%s -c %s
+ExecStart=%s
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
 
 [Install]
 WantedBy=multi-user.target
-`, strings.ToUpper(tType), idRaw, bin, cfgPath)
+`, strings.ToUpper(tType), idRaw, execArgs)
 		if err := os.WriteFile(filepath.Join("/etc/systemd/system", unitName), []byte(unit), 0o644); err != nil {
 			return CommandResult{Status: "failed", ErrText: err.Error()}
 		}
@@ -1202,4 +1222,85 @@ func execDNSRelay(ctx context.Context, p map[string]string) CommandResult {
 		return CommandResult{Status: "failed", ErrText: fmt.Sprintf("dns relay upstream HTTP %d", resp.StatusCode)}
 	}
 	return CommandResult{OK: true, Status: "succeeded", Output: fmt.Sprintf("dns relay succeeded via %s (HTTP %d)", host, resp.StatusCode)}
+}
+
+// writePaqetConfig auto-detects the host's primary interface, IPv4 address, and gateway MAC
+// and writes a real official hanselime/paqet YAML config with mode 0600.
+func writePaqetConfig(ctx context.Context, cfgPath, role, remoteIP string, port int, key, portsRaw string) error {
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		return err
+	}
+	iface := "eth0"
+	localIP := "0.0.0.0"
+	gwIP := ""
+	routerMAC := "00:00:00:00:00:00"
+	if out, err := exec.CommandContext(ctx, "ip", "-4", "route", "get", "1.1.1.1").Output(); err == nil {
+		fields := strings.Fields(string(out))
+		for i := 0; i < len(fields)-1; i++ {
+			switch fields[i] {
+			case "dev":
+				iface = fields[i+1]
+			case "src":
+				localIP = fields[i+1]
+			case "via":
+				gwIP = fields[i+1]
+			}
+		}
+	}
+	if gwIP != "" {
+		if out, err := exec.CommandContext(ctx, "ip", "neigh", "show", gwIP).Output(); err == nil {
+			fields := strings.Fields(string(out))
+			for i := 0; i < len(fields)-1; i++ {
+				if fields[i] == "lladdr" {
+					routerMAC = fields[i+1]
+					break
+				}
+			}
+		}
+	}
+	var yamlBody string
+	if role == "client" {
+		if remoteIP == "" {
+			return errors.New("paqet client requires remote_endpoint IP")
+		}
+		var fwd strings.Builder
+		if strings.TrimSpace(portsRaw) != "" {
+			fwd.WriteString("socks5:\n  - listen: \"127.0.0.1:1080\"\n")
+		}
+		yamlBody = fmt.Sprintf(`role: "client"
+log:
+  level: "info"
+%snetwork:
+  interface: %q
+  ipv4:
+    addr: "%s:0"
+    router_mac: %q
+server:
+  addr: "%s:%d"
+transport:
+  protocol: "kcp"
+  conn: 1
+  kcp:
+    mode: "fast"
+    block: "aes"
+    key: %q
+`, fwd.String(), iface, localIP, routerMAC, remoteIP, port, key)
+	} else {
+		yamlBody = fmt.Sprintf(`role: "server"
+log:
+  level: "info"
+listen:
+  addr: ":%d"
+network:
+  interface: %q
+transport:
+  protocol: "kcp"
+  conn: 1
+  kcp:
+    mode: "fast"
+    block: "aes"
+    key: %q
+`, port, iface, key)
+	}
+	return os.WriteFile(cfgPath, []byte(yamlBody), 0o600)
 }

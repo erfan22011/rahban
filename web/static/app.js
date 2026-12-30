@@ -962,7 +962,7 @@ const TUNNEL_CATALOG = [
       { v: "frp", label: "FRP (نصب خودکار + TLS + UDP)" },
       { v: "ssh", label: "SSH Forward (Bagher)" },
       { v: "sarab", label: "Sarab (باینری خارجی)" },
-      { v: "paqet", label: "Paqet (نصب خودکار)" },
+      { v: "paqet", label: "Paqet (نصب و کانفیگ خودکار)" },
     ],
   },
   {

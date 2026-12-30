@@ -946,6 +946,10 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 	if (tLowG == "gre" || tLowG == "gre6" || tLowG == "gre_link") && t.InterfaceName != "" {
 		baseParams["gre_key"] = healing.DeterministicGREKey(t.InterfaceName)
 	}
+	if tLowG == "frp" || tLowG == "paqet" {
+		baseParams["role"] = "server"
+		baseParams["token"] = security.RandomToken(16)
+	}
 	if t.SourceServerID != "" {
 		cid := security.NewID("cmd")
 		_ = s.engine.Store.UpsertCommand(&models.AgentCommand{
@@ -954,10 +958,10 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 		})
 		cmdIDs = append(cmdIDs, cid)
 	}
-	// Automatically deploy the mirrored peer side for point-to-point kernel tunnels (gre, gre6, gre_link, ipip, sit, vxlan)
+	// Automatically deploy the mirrored peer side for point-to-point kernel tunnels (gre, gre6, gre_link, ipip, sit, vxlan) and frp/paqet
 	if t.TargetServerID != "" && t.TargetServerID != t.SourceServerID {
 		tLower := strings.ToLower(string(t.Type))
-		if tLower == "gre" || tLower == "gre6" || tLower == "gre_link" || tLower == "ipip" || tLower == "sit" || tLower == "vxlan" {
+		if tLower == "gre" || tLower == "gre6" || tLower == "gre_link" || tLower == "ipip" || tLower == "sit" || tLower == "vxlan" || tLower == "frp" || tLower == "paqet" {
 			peerParams := make(map[string]string, len(baseParams))
 			for k, v := range baseParams {
 				peerParams[k] = v
@@ -965,6 +969,9 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 			peerParams["local_endpoint"] = dstEP
 			peerParams["remote_endpoint"] = srcEP
 			peerParams["enable_fwd"] = dstEnableFwd
+			if tLower == "frp" || tLower == "paqet" {
+				peerParams["role"] = "client"
+			}
 			if dstCIDR != "" {
 				peerParams["tunnel_cidr"] = dstCIDR
 			}
