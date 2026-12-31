@@ -158,15 +158,16 @@ func AutoProvisionNode(ctx context.Context, req AutoProvisionRequest) AutoProvis
 	if !autoSafeIDRe.MatchString(req.ServerID) {
 		return AutoProvisionResult{Message: "invalid server_id"}
 	}
-	if !autoSafeNameRe.MatchString(strings.TrimSpace(req.ServerName)) {
-		return AutoProvisionResult{Message: "invalid server_name (allowed: letters, digits, space, _, ., -)"}
+	req.ServerName = strings.TrimSpace(req.ServerName)
+	if !autoSafeNameRe.MatchString(req.ServerName) {
+		// Allow Unicode/Persian display names in the panel UI by falling back to safe ASCII ServerID for systemd/SSH labels.
+		req.ServerName = req.ServerID
 	}
 	role := strings.ToLower(strings.TrimSpace(req.Role))
 	if !autoValidRoles[role] {
 		role = "standby"
 	}
 	req.Role = role
-	req.ServerName = strings.TrimSpace(req.ServerName)
 	if !autoSafeTokRe.MatchString(req.EnrollmentToken) {
 		return AutoProvisionResult{Message: "invalid enrollment_token format"}
 	}
