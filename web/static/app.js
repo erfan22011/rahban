@@ -1510,192 +1510,122 @@ function renderTunnels(tunnels) {
 function renderTopology(topo) {
   const svg = document.getElementById("topology-svg");
   if (!svg) return;
-  const nodes = Array.isArray(topo?.nodes) ? topo.nodes : [];
-  const edges = Array.isArray(topo?.edges) ? topo.edges : [];
+  const W = 1000, H = 470;
+  const CARD_W = 216, CARD_H = 112;
+  const HALF_W = CARD_W / 2, HALF_H = CARD_H / 2;
+  const nodes = topo.nodes || [];
+  const edges = topo.edges || [];
+  const pos = {};
   const en = currentLang === "en";
 
-  const CARD_W = 240, CARD_H = 122;
-  const HALF_W = CARD_W / 2, HALF_H = CARD_H / 2;
-
-  // Lookup live Tx/Rx Mbps from lastServersCache so node cards display real upload/download rates.
   const srvById = {};
   (lastServersCache || []).forEach((s) => { if (s && s.id) srvById[s.id] = s; });
 
-  // Group parallel edges between same pair first so we can expand canvas cleanly if dense.
-  const pairGroups = {};
-  edges.forEach((e) => {
-    const key = [e.source, e.target].sort().join("|");
-    (pairGroups[key] = pairGroups[key] || []).push(e);
-  });
-  const maxParallel = Math.max(1, ...Object.values(pairGroups).map((g) => g.length));
-
-  const isIranNode = (n) => {
-    const srv = srvById[n.id];
-    const loc = String(srv?.location || n.location || "").toLowerCase();
-    const reg = String(srv?.region || n.region || "").toLowerCase();
-    const role = String(n.role || "").toLowerCase();
-    return loc === "iran" || reg.includes("iran") || (role === "primary" && (String(n.ip || "").startsWith("89.") || String(n.ip || "").startsWith("212.") || String(n.ip || "").startsWith("5.")));
-  };
-
-  const topNodes = nodes.filter((n) => !isIranNode(n));
-  const botNodes = nodes.filter((n) => isIranNode(n));
-  const maxTier = Math.max(topNodes.length, botNodes.length, 1);
-  const W = Math.max(1080, maxTier * (CARD_W + 52) + 80);
-  const H = Math.max(540, 440 + Math.max(0, maxParallel - 2) * 56);
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
 
-  // Smart tier layout: Transit/Foreign nodes on top row, Iran/Entry nodes on bottom row (guaranteed card-to-card spacing).
-  const pos = {};
+  // Exact original radial/triangle layout with generous spacing so arcs & pills never crowd cards.
   if (nodes.length === 1) {
     pos[nodes[0].id] = { x: W / 2, y: H / 2 };
   } else if (nodes.length === 2) {
-    pos[nodes[0].id] = { x: 185, y: H / 2 };
-    pos[nodes[1].id] = { x: W - 185, y: H / 2 };
-  } else if (topNodes.length > 0 && botNodes.length > 0) {
-    const placeRow = (row, y) => {
-      const span = W - 120;
-      const step = span / row.length;
-      row.forEach((n, i) => {
-        pos[n.id] = { x: 60 + step * (i + 0.5), y };
-      });
-    };
-    placeRow(topNodes, 88);
-    placeRow(botNodes, H - 88);
+    pos[nodes[0].id] = { x: 175, y: H / 2 };
+    pos[nodes[1].id] = { x: W - 175, y: H / 2 };
   } else {
-    const cx = W / 2, cy = H / 2, rx = (W - CARD_W - 80) / 2, ry = (H - CARD_H - 60) / 2;
+    const cx = W / 2, cy = H / 2 + 12, rx = 345, ry = 160;
     nodes.forEach((n, i) => {
       const angle = (2 * Math.PI * i) / Math.max(1, nodes.length) - Math.PI / 2;
       pos[n.id] = { x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) };
     });
   }
 
-  // Track occupied boxes (all server cards with safety margin) for guaranteed ZERO-OVERLAP pill placement.
+  // Track occupied boxes (cards + placed pills) so NO pill ever overlaps a card or another pill.
   const obstacles = nodes.map((n) => {
     const p = pos[n.id];
-    return { x1: p.x - HALF_W - 14, y1: p.y - HALF_H - 14, x2: p.x + HALF_W + 14, y2: p.y + HALF_H + 14 };
+    return { x1: p.x - HALF_W - 10, y1: p.y - HALF_H - 10, x2: p.x + HALF_W + 10, y2: p.y + HALF_H + 10 };
   });
   const overlaps = (a, b) => !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
 
+  // Group parallel edges between the same pair so solid curved Bezier arcs fan out cleanly.
+  const pairGroups = {};
+  edges.forEach((e) => {
+    const key = [e.source, e.target].sort().join("|");
+    (pairGroups[key] = pairGroups[key] || []).push(e);
+  });
+
   const defs = `
     <defs>
-      <style>
-        @keyframes rbDashFlow { to { stroke-dashoffset: -36; } }
-        .rb-flow-line { animation: rbDashFlow 1.6s linear infinite; }
-        .rb-edge-group { transition: opacity .22s ease; cursor: pointer; }
-        .rb-edge-group:hover .rb-edge-path { stroke-width: 4.2 !important; filter: url(#topo-glow); }
-        .rb-pill-group { transition: opacity .2s ease; cursor: pointer; }
-        .rb-pill-group:hover rect { stroke-width: 2.2 !important; }
-      </style>
-      <pattern id="topo-grid" width="32" height="32" patternUnits="userSpaceOnUse">
-        <path d="M 32 0 L 0 0 0 32" fill="none" stroke="rgba(148,163,184,0.11)" stroke-width="1"/>
-        <circle cx="0" cy="0" r="1" fill="rgba(148,163,184,0.18)"/>
+      <pattern id="topo-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+        <path d="M 28 0 L 0 0 0 28" fill="none" stroke="rgba(148,163,184,0.12)" stroke-width="1"/>
       </pattern>
-      <linearGradient id="topo-bg" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="rgba(15,23,42,0.03)"/>
-        <stop offset="100%" stop-color="rgba(56,189,248,0.05)"/>
-      </linearGradient>
-      <filter id="topo-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}">
-        <feGaussianBlur stdDeviation="3" result="blur"/>
+      <filter id="glow-ok" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}">
+        <feGaussianBlur stdDeviation="2.5" result="blur"/>
         <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
       </filter>
-      <filter id="topo-shadow" x="-15%" y="-15%" width="130%" height="140%">
-        <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0f172a" flood-opacity="0.12"/>
-      </filter>
     </defs>
-    <rect width="${W}" height="${H}" fill="url(#topo-bg)" rx="14" />
-    <rect width="${W}" height="${H}" fill="url(#topo-grid)" rx="14" />`;
+    <rect width="${W}" height="${H}" fill="url(#topo-grid)" rx="12" />`;
 
   let edgeLinesSvg = "";
   let edgeLabelsSvg = "";
-
-  const shortType = (t) => String(t || "")
-    .replace("rahban_stealth_l3", "Stealth-L3")
-    .replace("rahban_stealth", "Stealth-TCP")
-    .replace("backhaul_ipx_", "IPX-")
-    .replace("backhaul_", "BH-");
-
   Object.values(pairGroups).forEach((group) => {
     const total = group.length;
-    // Sort healthy primary first so main lane sits cleanly inside.
-    group.sort((x, y) => ((y.is_primary ? 1 : 0) - (x.is_primary ? 1 : 0)) || ((x.status === "down" ? 1 : 0) - (y.status === "down" ? 1 : 0)));
-
     group.forEach((e, idx) => {
-      const a = pos[e.source], b = pos[e.target];
-      if (!a || !b) return;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const dist = Math.hypot(dx, dy) || 1;
-      // Normal perpendicular vector for fan-out spacing between parallel edges.
-      const nx = -dy / dist;
-      const ny = dx / dist;
-
-      const isVertical = Math.abs(dy) > Math.abs(dx) * 0.45;
-      let startX = a.x, startY = a.y, endX = b.x, endY = b.y;
-      const anchorSpread = (idx - (total - 1) / 2) * 28;
-      if (isVertical) {
-        startY = a.y + (dy > 0 ? HALF_H : -HALF_H);
-        endY = b.y + (dy > 0 ? -HALF_H : HALF_H);
-        startX = a.x + Math.max(-HALF_W + 24, Math.min(HALF_W - 24, anchorSpread));
-        endX = b.x + Math.max(-HALF_W + 24, Math.min(HALF_W - 24, anchorSpread));
-      } else {
-        startX = a.x + (dx > 0 ? HALF_W : -HALF_W);
-        endX = b.x + (dx > 0 ? -HALF_W : HALF_W);
-        startY = a.y + Math.max(-HALF_H + 22, Math.min(HALF_H - 22, anchorSpread));
-        endY = b.y + Math.max(-HALF_H + 22, Math.min(HALF_H - 22, anchorSpread));
-      }
-
-      const curveSpread = (idx - (total - 1) / 2) * (total > 3 ? 68 : 78);
-      const cx = (startX + endX) / 2 + nx * curveSpread;
-      const cy = (startY + endY) / 2 + ny * curveSpread;
-
-      // Distribute label target along curve to avoid horizontal collisions.
-      const tPos = total === 1 ? 0.5 : (0.30 + 0.40 * (idx / Math.max(1, total - 1)));
-      const inv = 1 - tPos;
-      let lx = inv * inv * startX + 2 * inv * tPos * cx + tPos * tPos * endX;
-      let ly = inv * inv * startY + 2 * inv * tPos * cy + tPos * tPos * endY;
+      const rawA = pos[e.source], rawB = pos[e.target];
+      if (!rawA || !rawB) return;
+      // Order left-to-right for crisp symmetric side-border anchor points (exact original style).
+      const a = rawA.x <= rawB.x ? rawA : rawB;
+      const b = rawA.x <= rawB.x ? rawB : rawA;
+      const startX = a.x + (Math.abs(b.x - a.x) > CARD_W ? HALF_W : 0);
+      const endX = b.x - (Math.abs(b.x - a.x) > CARD_W ? HALF_W : 0);
+      const spread = (idx - (total - 1) / 2) * 86;
+      const startY = a.y + (spread * 0.22);
+      const endY = b.y + (spread * 0.22);
+      const cx = (startX + endX) / 2;
+      const cy = ((startY + endY) / 2) + spread;
+      let lx = (startX + 2 * cx + endX) / 4;
+      let ly = (startY + 2 * cy + endY) / 4;
 
       const isDown = e.status === "down" || Number(e.packet_loss_percent || 0) >= 99;
       const isDegraded = e.status === "degraded" || (!isDown && Number(e.packet_loss_percent || 0) >= 20);
       const isBackup = !!e.is_backup && !e.is_primary;
+      const isConcurrent = !e.is_primary && !e.is_backup;
       const color = isDown ? "#ef4444"
         : isDegraded ? "#f97316"
         : isBackup ? "#f59e0b"
-        : (e.type === "rahban_stealth_l3" || e.type === "rahban_stealth") ? "#10b981"
+        : isConcurrent ? "#6366f1"
         : "#22c55e";
-      const dash = isBackup ? 'stroke-dasharray="7,5"' : (isDown ? 'stroke-dasharray="5,5"' : 'stroke-dasharray="10,8"');
+      // Solid crisp lines for healthy tunnels; dashed ONLY for backup or down (exact original style).
+      const dash = isBackup ? 'stroke-dasharray="7,5"' : (isDown ? 'stroke-dasharray="4,4"' : "");
+      const pathId = `edge_${idx}_${Math.abs(Math.round(lx + ly))}`;
       const d = `M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${endX.toFixed(1)} ${endY.toFixed(1)}`;
       const dRev = `M ${endX.toFixed(1)} ${endY.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${startX.toFixed(1)} ${startY.toFixed(1)}`;
       const mbps = Number(e.throughput_mbps || 0);
-      const dur = Math.max(1.1, 3.2 - mbps / 60).toFixed(1);
-
-      const flowClass = (!isDown && e.status !== "unknown") ? "rb-flow-line" : "";
+      const dur = Math.max(1.4, 3.6 - mbps / 90).toFixed(1);
       const animDots = (!isDown && e.status !== "unknown")
-        ? `<circle r="4.2" fill="#10b981" filter="url(#topo-glow)"><animateMotion dur="${dur}s" repeatCount="indefinite" path="${d}" /></circle>
-           <circle r="3.4" fill="#38bdf8" filter="url(#topo-glow)"><animateMotion dur="${(Number(dur) + 0.45).toFixed(1)}s" begin="0.35s" repeatCount="indefinite" path="${dRev}" /></circle>`
+        ? `<circle r="4" fill="${color}" filter="url(#glow-ok)"><animateMotion dur="${dur}s" repeatCount="indefinite" path="${d}" /></circle>
+           <circle r="3.2" fill="#38bdf8" opacity="0.92"><animateMotion dur="${(Number(dur) + 0.5).toFixed(1)}s" begin="0.4s" repeatCount="indefinite" path="${dRev}" /></circle>`
         : "";
-
-      const roleTag = isDown ? (en ? "DOWN" : "قطع") : e.is_primary ? (en ? "PRI" : "اصلی") : isBackup ? (en ? "BAK" : "پشتیبان") : (en ? "ACT" : "فعال");
-      const rttTxt = isDown ? "—" : `${Number(e.latency_ms || 0).toFixed(0)}ms`;
+      const roleTag = isDown ? "قطع" : e.is_primary ? "اصلی" : isBackup ? "پشتیبان" : "همزمان";
+      const enRoleTag = isDown ? "DOWN" : e.is_primary ? "P" : isBackup ? "B" : "C";
+      const tag = en ? enRoleTag : roleTag;
+      const rttTxt = isDown ? "0ms" : `${Number(e.latency_ms || 0).toFixed(0)}ms`;
       const lossTxt = `${Number(e.packet_loss_percent || 0).toFixed(0)}%`;
-      const bwTxt = mbps > 0 ? ` • ⇅${mbps.toFixed(1)}Mb` : "";
-      const pillLabel = `${shortType(e.type)}  ${rttTxt}  L:${lossTxt}${bwTxt}`;
-      const tagW = roleTag.length > 4 ? 46 : 36;
-      const bw = Math.max(162, pillLabel.length * 6.0 + tagW + 22);
-      const bh = 26;
+      const mbpsTxt = mbps > 0 ? ` • ⇅${mbps.toFixed(1)}Mb` : "";
+      const badgeText = `[${tag}] ${esc(e.type)} • ${rttTxt} • L:${lossTxt}${mbpsTxt}`;
+      const bw = Math.max(134, badgeText.length * 5.9 + 22);
+      const bh = 23;
 
-      // Guaranteed synced 2D placement solver against cards AND previously placed pills.
-      const baseLx = Math.max(bw / 2 + 10, Math.min(W - bw / 2 - 10, lx));
-      const baseLy = Math.max(bh / 2 + 10, Math.min(H - bh / 2 - 10, ly));
-      const xShifts = [0, -140, 140, -260, 260];
+      // Synced collision-free placement so labels NEVER sit on top of server cards or other labels.
+      const baseLx = Math.max(bw / 2 + 8, Math.min(W - bw / 2 - 8, lx));
+      const baseLy = Math.max(bh / 2 + 8, Math.min(H - bh / 2 - 8, ly));
       let chosenX = baseLx, chosenY = baseLy;
-      let chosenBox = { x1: baseLx - bw / 2 - 4, y1: baseLy - bh / 2 - 4, x2: baseLx + bw / 2 + 4, y2: baseLy + bh / 2 + 4 };
+      let chosenBox = { x1: baseLx - bw / 2 - 3, y1: baseLy - bh / 2 - 3, x2: baseLx + bw / 2 + 3, y2: baseLy + bh / 2 + 3 };
+      const xShifts = [0, -70, 70, -140, 140];
       outer: for (let xi = 0; xi < xShifts.length; xi++) {
-        const tryX = Math.max(bw / 2 + 10, Math.min(W - bw / 2 - 10, baseLx + xShifts[xi]));
-        for (let yi = 0; yi < 16; yi++) {
+        const tryX = Math.max(bw / 2 + 8, Math.min(W - bw / 2 - 8, baseLx + xShifts[xi]));
+        for (let yi = 0; yi < 14; yi++) {
           const dir = yi % 2 === 0 ? 1 : -1;
-          const mag = Math.ceil(yi / 2) * 36;
-          const tryY = Math.max(bh / 2 + 12, Math.min(H - bh / 2 - 12, baseLy + (yi === 0 ? 0 : dir * mag)));
-          const cand = { x1: tryX - bw / 2 - 4, y1: tryY - bh / 2 - 4, x2: tryX + bw / 2 + 4, y2: tryY + bh / 2 + 4 };
+          const mag = Math.ceil(yi / 2) * 30;
+          const tryY = Math.max(bh / 2 + 8, Math.min(H - bh / 2 - 8, baseLy + (yi === 0 ? 0 : dir * mag)));
+          const cand = { x1: tryX - bw / 2 - 3, y1: tryY - bh / 2 - 3, x2: tryX + bw / 2 + 3, y2: tryY + bh / 2 + 3 };
           if (!obstacles.some((o) => overlaps(cand, o))) {
             chosenX = tryX;
             chosenY = tryY;
@@ -1709,19 +1639,12 @@ function renderTopology(topo) {
       obstacles.push(chosenBox);
 
       edgeLinesSvg += `
-        <g class="rb-edge-group" data-edge="${esc(e.id || idx)}">
-          <path d="${d}" fill="none" stroke="${color}" stroke-width="${e.is_primary ? 7 : 5}" opacity="0.11" />
-          <path class="rb-edge-path ${flowClass}" d="${d}" fill="none" stroke="${color}" stroke-width="${e.is_primary ? 2.8 : 2.1}" ${dash} opacity="0.92" />
-          ${animDots}
-        </g>`;
-
-      const tagBg = isDown ? "#fef2f2" : e.is_primary ? "#ecfdf5" : isBackup ? "#fffbeb" : "#eff6ff";
+        <path id="${pathId}" d="${d}" fill="none" stroke="${color}" stroke-width="${e.is_primary ? 3.2 : 2.3}" ${dash} opacity="0.92" />
+        ${animDots}`;
       edgeLabelsSvg += `
-        <g class="rb-pill-group" direction="ltr" data-pill="${esc(e.id || idx)}">
-          <rect x="${(lx - bw / 2).toFixed(1)}" y="${(ly - bh / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh}" rx="13" fill="var(--surface)" stroke="${color}" stroke-width="1.4" filter="url(#topo-shadow)" />
-          <rect x="${(lx - bw / 2 + 5).toFixed(1)}" y="${(ly - 8.5).toFixed(1)}" width="${tagW}" height="17" rx="8.5" fill="${tagBg}" />
-          <text x="${(lx - bw / 2 + 5 + tagW / 2).toFixed(1)}" y="${(ly + 3.5).toFixed(1)}" fill="${color}" font-size="9" font-weight="700" text-anchor="middle">${roleTag}</text>
-          <text x="${(lx - bw / 2 + tagW + 10 + (bw - tagW - 16) / 2).toFixed(1)}" y="${(ly + 3.8).toFixed(1)}" fill="${isDown ? "#ef4444" : "var(--text)"}" font-size="10" font-weight="600" text-anchor="middle">${esc(pillLabel)}</text>
+        <g direction="ltr">
+          <rect x="${(lx - bw / 2).toFixed(1)}" y="${(ly - bh / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh}" rx="11.5" fill="var(--surface)" stroke="${color}" stroke-width="1.4" opacity="0.98"/>
+          <text x="${lx.toFixed(1)}" y="${(ly + 3.8).toFixed(1)}" fill="${isDown ? "#ef4444" : "var(--text)"}" font-size="10" font-weight="600" text-anchor="middle">${badgeText}</text>
         </g>`;
     });
   });
@@ -1734,35 +1657,31 @@ function renderTopology(topo) {
     const rx = Number(srv?.metrics?.rx_mbps || 0);
     totalTx += tx;
     totalRx += rx;
-    const stroke = n.status === "failed" ? "#ef4444" : n.status === "standby" ? "#38bdf8" : n.status === "unknown" ? "#94a3b8" : "#10b981";
+    const stroke = n.status === "failed" ? "#ef4444" : n.status === "standby" ? "#38bdf8" : n.status === "unknown" ? "#94a3b8" : "#22c55e";
     const cpu = Math.min(100, Math.max(0, Number(n.cpu_percent || 0)));
     const ram = Math.min(100, Math.max(0, Number(n.ram_percent || 0)));
     const leftX = p.x - HALF_W;
     const topY = p.y - HALF_H;
-    const pulse = (n.status !== "failed" && n.status !== "unknown")
-      ? `<circle cx="${leftX + 20}" cy="${topY + 24}" r="5" fill="${stroke}" opacity="0.45"><animate attributeName="r" values="5;9;5" dur="2.1s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.5;0.08;0.5" dur="2.1s" repeatCount="indefinite"/></circle>` : "";
     return `
-      <g direction="ltr" filter="url(#topo-shadow)">
-        <rect x="${leftX}" y="${topY}" width="${CARD_W}" height="${CARD_H}" rx="15" fill="var(--surface)" stroke="${stroke}" stroke-width="2" />
-        <rect x="${leftX + 18}" y="${topY}" width="${CARD_W - 36}" height="3.5" rx="2" fill="${stroke}" opacity="0.9" />
-        ${pulse}
-        <circle cx="${leftX + 20}" cy="${topY + 24}" r="4.8" fill="${stroke}" />
-        <text x="${p.x + 6}" y="${topY + 28}" fill="var(--text)" font-size="13.2" font-weight="700" text-anchor="middle">${esc(n.name)}</text>
-        <text x="${p.x}" y="${topY + 46}" fill="var(--muted)" font-size="10.2" text-anchor="middle">${esc(roleLabel(n.role))} • ${esc(n.ip)}</text>
-        <text x="${leftX + 16}" y="${topY + 67}" fill="var(--muted)" font-size="9.5" text-anchor="start">CPU ${cpu.toFixed(0)}%</text>
-        <rect x="${leftX + 70}" y="${topY + 60}" width="150" height="6" rx="3" fill="rgba(148,163,184,0.22)" />
-        <rect x="${leftX + 70}" y="${topY + 60}" width="${(1.50 * cpu).toFixed(1)}" height="6" rx="3" fill="#38bdf8" />
-        <text x="${leftX + 16}" y="${topY + 83}" fill="var(--muted)" font-size="9.5" text-anchor="start">RAM ${ram.toFixed(0)}%</text>
-        <rect x="${leftX + 70}" y="${topY + 76}" width="150" height="6" rx="3" fill="rgba(148,163,184,0.22)" />
-        <rect x="${leftX + 70}" y="${topY + 76}" width="${(1.50 * ram).toFixed(1)}" height="6" rx="3" fill="#6366f1" />
-        <line x1="${leftX + 14}" y1="${topY + 93}" x2="${leftX + CARD_W - 14}" y2="${topY + 93}" stroke="rgba(148,163,184,0.18)" stroke-width="1"/>
-        <text x="${leftX + 16}" y="${topY + 111}" fill="#10b981" font-size="10" font-weight="700" text-anchor="start">↑ ${tx.toFixed(2)} Mbps</text>
-        <text x="${leftX + CARD_W - 16}" y="${topY + 111}" fill="#38bdf8" font-size="10" font-weight="700" text-anchor="end">↓ ${rx.toFixed(2)} Mbps</text>
+      <g direction="ltr">
+        <rect x="${leftX}" y="${topY}" width="${CARD_W}" height="${CARD_H}" rx="14" fill="var(--surface)" stroke="${stroke}" stroke-width="2.4" />
+        <circle cx="${leftX + 20}" cy="${topY + 22}" r="5" fill="${stroke}">
+          ${(n.status !== "failed" && n.status !== "unknown") ? `<animate attributeName="opacity" values="1;0.45;1" dur="2.2s" repeatCount="indefinite"/>` : ""}
+        </circle>
+        <text x="${p.x + 4}" y="${topY + 26}" fill="var(--text)" font-size="13" font-weight="700" text-anchor="middle">${esc(n.name)}</text>
+        <text x="${p.x}" y="${topY + 44}" fill="var(--muted)" font-size="10.2" text-anchor="middle">${esc(roleLabel(n.role))} • ${esc(n.ip)}</text>
+        <text x="${leftX + 16}" y="${topY + 64}" fill="var(--muted)" font-size="9.5" text-anchor="start">CPU ${cpu.toFixed(0)}%</text>
+        <rect x="${leftX + 68}" y="${topY + 57}" width="130" height="6" rx="3" fill="rgba(148,163,184,0.22)" />
+        <rect x="${leftX + 68}" y="${topY + 57}" width="${(1.30 * cpu).toFixed(1)}" height="6" rx="3" fill="#38bdf8" />
+        <text x="${leftX + 16}" y="${topY + 80}" fill="var(--muted)" font-size="9.5" text-anchor="start">RAM ${ram.toFixed(0)}%</text>
+        <rect x="${leftX + 68}" y="${topY + 73}" width="130" height="6" rx="3" fill="rgba(148,163,184,0.22)" />
+        <rect x="${leftX + 68}" y="${topY + 73}" width="${(1.30 * ram).toFixed(1)}" height="6" rx="3" fill="#6366f1" />
+        <text x="${leftX + 16}" y="${topY + 100}" fill="#16a34a" font-size="9.6" font-weight="700" text-anchor="start">↑ ${tx.toFixed(2)} Mbps</text>
+        <text x="${leftX + CARD_W - 16}" y="${topY + 100}" fill="#0284c7" font-size="9.6" font-weight="700" text-anchor="end">↓ ${rx.toFixed(2)} Mbps</text>
       </g>`;
   }).join("");
 
   svg.innerHTML = defs + edgeLinesSvg + nodeSvg + edgeLabelsSvg;
-
   const priCount = edges.filter((e) => e.is_primary && e.status !== "down").length;
   const bakCount = edges.filter((e) => e.is_backup && !e.is_primary).length;
   const downCount = edges.filter((e) => e.status === "down" || Number(e.packet_loss_percent || 0) >= 99).length;
@@ -1770,11 +1689,11 @@ function renderTopology(topo) {
   const legend = document.getElementById("topology-legend");
   if (legend) {
     legend.innerHTML = `
-      <span>${en ? `Nodes: <b>${nodes.length}</b> • Tunnels: <b>${edges.length}</b> (Primary: ${priCount} • Active: ${concCount} • Backup: ${bakCount} • Down: ${downCount})`
-        : `سرورها: <b>${nodes.length}</b> • کل تانل‌ها: <b>${edges.length}</b> (اصلی: ${priCount} • فعال: ${concCount} • پشتیبان: ${bakCount} • قطع: ${downCount})`}</span>
+      <span>${en ? `Nodes: <b>${nodes.length}</b> | Tunnels: <b>${edges.length}</b> (Primary: ${priCount} • Concurrent: ${concCount} • Backup: ${bakCount} • Down: ${downCount})`
+        : `تعداد سرورها: <b>${nodes.length}</b> | کل تانل‌ها: <b>${edges.length}</b> (اصلی: ${priCount} • همزمان: ${concCount} • پشتیبان: ${bakCount} • قطع: ${downCount})`}</span>
       <span class="ltr-num" style="display:flex;gap:12px;font-weight:700;">
-        <span style="color:#10b981;">● ↑ ${en ? "Upload" : "آپلود"}: ${totalTx.toFixed(2)} Mbps</span>
-        <span style="color:#38bdf8;">● ↓ ${en ? "Download" : "دانلود"}: ${totalRx.toFixed(2)} Mbps</span>
+        <span style="color:#16a34a;">↑ ${en ? "Upload" : "آپلود"}: ${totalTx.toFixed(2)} Mbps</span>
+        <span style="color:#0284c7;">↓ ${en ? "Download" : "دانلود"}: ${totalRx.toFixed(2)} Mbps</span>
       </span>`;
   }
 }
