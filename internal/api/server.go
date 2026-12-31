@@ -1211,6 +1211,10 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request, p se
 	if protocolSwitched {
 		t.Discovered = false
 	}
+	if t.SourceServerID != "" && t.TargetServerID != "" && t.SourceServerID == t.TargetServerID {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "سرور مبدا و سرور مقصد نمی‌توانند یکسان باشند"})
+		return
+	}
 	if err := tunnel.ValidateConcurrentTunnel(t, s.engine.Store.ListTunnels()); err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
@@ -1227,9 +1231,10 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request, p se
 	var cmdIDs []string
 	var cleanupCmdIDs []string
 	if shouldApply {
-		// If switching protocol/transport or interface name, safely delete the old OS tunnel/unit first.
-		if (protocolSwitched || (oldIface != "" && oldIface != t.InterfaceName)) && (!oldDiscovered || in.Apply) {
-			now := time.Now().UTC()
+		serverChanged := oldSrc != t.SourceServerID || oldDst != t.TargetServerID
+		// If switching protocol/transport, interface name, or server pair, safely delete the old Rahban OS tunnel/unit first.
+		if (protocolSwitched || serverChanged || (oldIface != "" && oldIface != t.InterfaceName)) && !oldDiscovered {
+			now := time.Now().UTC().Add(-5 * time.Millisecond) // strictly earlier so FIFO executes delete BEFORE create
 			if backhaul.MapTunnelType(string(oldType)) != "" {
 				bhID := strings.TrimPrefix(strings.TrimSuffix(oldIface, ".service"), "rahban-bh-")
 				if bhID == "" {
