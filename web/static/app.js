@@ -561,17 +561,16 @@ function roleLabel(role) {
 
 function serverIssueReason(s) {
   if (!s) return "";
-  if (s.status === "healthy" || s.status === "failover_active") return "";
+  if (s.status === "healthy" || s.status === "failover_active" || s.node_state === "healthy") return "";
   const en = currentLang === "en";
   if (s.last_heartbeat) {
     const dt = new Date(s.last_heartbeat);
     if (!Number.isNaN(dt.getTime()) && dt.getFullYear() > 2000) {
       const ageSec = Math.max(0, Math.round((Date.now() - dt.getTime()) / 1000));
-      if (ageSec > 90) {
-        const mins = Math.floor(ageSec / 60);
-        const ageTxt = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m ${ageSec % 60}s`;
-        return en ? `No heartbeat for ${ageTxt} (agent offline)` : `هارت‌بیت متوقف شده (${ageTxt} پیش — آفلاین)`;
-      }
+      if (ageSec <= 90) return "";
+      const mins = Math.floor(ageSec / 60);
+      const ageTxt = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m ${ageSec % 60}s`;
+      return en ? `No heartbeat for ${ageTxt} (agent offline)` : `هارت‌بیت متوقف شده (${ageTxt} پیش — آفلاین)`;
     }
   }
   if (s.status === "failed") {
