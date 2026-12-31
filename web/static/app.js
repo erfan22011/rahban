@@ -1811,7 +1811,7 @@ function renderCloudflare(accs, recs) {
 
   if (priSel) {
     const prevPri = priSel.value;
-    priSel.innerHTML = `<option value="">${currentLang === "en" ? "Select primary server..." : "انتخاب سرور اصلی (اختیاری)..."}</option>` +
+    priSel.innerHTML = `<option value="">${currentLang === "en" ? "Select primary server..." : "انتخاب سرور اصلی (برای Failover خودکار)..."}</option>` +
       lastServersCache.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.ip)})</option>`).join("");
     if (prevPri) priSel.value = prevPri;
   }
@@ -2556,16 +2556,21 @@ async function saveXUI(ev) {
 async function addCFAccount(ev) {
   ev.preventDefault();
   const f = new FormData(ev.target);
-  await api("/api/v1/cloudflare/accounts", {
-    method: "POST",
-    body: JSON.stringify({
-      provider: f.get("provider") || "cloudflare",
-      name: f.get("name"), domain: f.get("domain"), zone_id: f.get("zone_id") || "",
-      api_token: f.get("api_token"), dry_run: f.get("dry_run") === "on",
-    }),
-  });
-  ev.target.reset();
-  refreshAll();
+  try {
+    await api("/api/v1/cloudflare/accounts", {
+      method: "POST",
+      body: JSON.stringify({
+        provider: f.get("provider") || "cloudflare",
+        name: f.get("name"), domain: f.get("domain"), zone_id: f.get("zone_id") || "",
+        api_token: f.get("api_token"), dry_run: f.get("dry_run") === "on",
+      }),
+    });
+    ev.target.reset();
+    syncDNSProviderUI();
+    refreshAll();
+  } catch (e) {
+    await rbAlert("خطا: " + e.message);
+  }
 }
 async function deleteDNSAccount(id) {
   if (!await rbConfirm(currentLang === "en" ? "Delete this DNS account?" : "آیا از حذف این حساب DNS مطمئن هستید؟")) return;

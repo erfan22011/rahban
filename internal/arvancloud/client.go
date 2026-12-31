@@ -132,12 +132,12 @@ func (c *Client) ListRecords(ctx context.Context, acc *models.CloudflareAccount)
 	}
 	var raw struct {
 		Data []struct {
-			ID    string            `json:"id"`
-			Name  string            `json:"name"`
-			Type  string            `json:"type"`
-			TTL   int               `json:"ttl"`
-			Cloud bool              `json:"cloud"`
-			Value []json.RawMessage `json:"value"`
+			ID    string          `json:"id"`
+			Name  string          `json:"name"`
+			Type  string          `json:"type"`
+			TTL   int             `json:"ttl"`
+			Cloud bool            `json:"cloud"`
+			Value json.RawMessage `json:"value"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
@@ -151,15 +151,23 @@ func (c *Client) ListRecords(ctx context.Context, acc *models.CloudflareAccount)
 		}
 		content := ""
 		if len(r.Value) > 0 {
-			var v struct {
+			type valObj struct {
 				IP   string `json:"ip"`
 				Host string `json:"host"`
 			}
-			if json.Unmarshal(r.Value[0], &v) == nil {
-				if v.IP != "" {
-					content = v.IP
+			var arr []valObj
+			var obj valObj
+			if json.Unmarshal(r.Value, &arr) == nil && len(arr) > 0 {
+				if arr[0].IP != "" {
+					content = arr[0].IP
 				} else {
-					content = v.Host
+					content = arr[0].Host
+				}
+			} else if json.Unmarshal(r.Value, &obj) == nil {
+				if obj.IP != "" {
+					content = obj.IP
+				} else {
+					content = obj.Host
 				}
 			}
 		}
