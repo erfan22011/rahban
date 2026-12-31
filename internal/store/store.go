@@ -60,7 +60,7 @@ func DefaultSettings() models.Settings {
 			MaxLatencyMs:         250,
 			MaxPacketLossPct:     15,
 			AutoSwitchCloudflare: true,
-			DNSGraceSec:          600, // Retain server in DNS up to 10 minutes on transient outage/panel restart
+			DNSGraceSec:          300, // Retain server in DNS up to 5 minutes on transient outage/panel restart
 		},
 		Recovery: models.RecoveryPolicy{
 			Enabled:              true,

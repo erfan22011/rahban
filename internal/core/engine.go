@@ -377,6 +377,24 @@ func (e *Engine) EvaluateCluster(ctx context.Context) {
 		if s.AutoHealDisabled {
 			continue // Per-server self-healing / auto-failover explicitly disabled by admin
 		}
+		// Multi-signal health check: don't rely ONLY on Agent heartbeat!
+		// If a server has >=1 managed tunnel and ALL of them are down, treat tunnel health as failed
+		// even when the Agent is still online sending heartbeats.
+		managedCnt, healthyCnt := 0, 0
+		for _, t := range tunnels {
+			if t.Discovered || t.Disabled {
+				continue
+			}
+			if t.SourceServerID == s.ID || t.TargetServerID == s.ID {
+				managedCnt++
+				if t.Status == models.TunnelHealthy {
+					healthyCnt++
+				}
+			}
+		}
+		if managedCnt > 0 && healthyCnt == 0 && s.Metrics.TunnelHealthy {
+			s.Metrics.TunnelHealthy = false
+		}
 		dec := e.Failover.Step(s, servers, settings.Failover)
 		_ = e.Store.UpsertServer(s)
 
@@ -480,10 +498,10 @@ func (e *Engine) handleFailover(ctx context.Context, dec failover.Decision, fail
 		Simulated: failed.Simulated,
 	})
 
-	// Enforce 10-minute DNS grace period (default 600s) before removing a server from DNS on transient outage.
+	// Enforce 5-minute DNS grace period (default 300s) before removing a server from DNS on transient outage.
 	graceSec := settings.Failover.DNSGraceSec
 	if graceSec <= 0 {
-		graceSec = 600
+		graceSec = 300
 	}
 	if !failed.Simulated && !failed.LastHeartbeat.IsZero() && time.Since(failed.LastHeartbeat) < time.Duration(graceSec)*time.Second {
 		// Still within DNS grace window; avoid flapping or premature removal.
