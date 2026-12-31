@@ -501,6 +501,9 @@ async function refreshAll() {
     renderBackups(backups);
     renderEvents(events);
     renderSettings(settings);
+    if (settings && Array.isArray(settings.selected_xui_inbounds)) {
+      lastXUISelected = new Set(settings.selected_xui_inbounds);
+    }
     syncConcurrentTunnelDropdowns();
     syncOptServerSelect();
     loadXUIState();
@@ -2275,45 +2278,156 @@ async function detectXUI() {
   const el = document.getElementById("xui-detect-msg");
   if (el) el.textContent = res.message;
 }
+let lastXUIInbounds = [];
+let lastXUIEnabled = false;
+let lastXUISelected = new Set();
+let xuiSaving = false;
+
+function xuiInboundKey(it) {
+  return `${it.server_id || "core"}|${it.panel_path || ""}|${it.id}`;
+}
+
 function renderXUIInbounds(list, enabled) {
+  lastXUIInbounds = Array.isArray(list) ? list : [];
+  lastXUIEnabled = Boolean(enabled);
   const pill = document.getElementById("xui-status-pill");
+  const btn = document.getElementById("btn-xui-toggle");
+  const taBtn = document.getElementById("btn-ta-xui-toggle");
+  const chk = document.getElementById("xui-enabled-toggle");
+  const filter = document.getElementById("xui-server-filter");
   if (pill) {
-    pill.textContent = enabled ? (currentLang === "en" ? "ON (Multi-Server)" : "روشن — پایش خودکار") : (currentLang === "en" ? "OFF" : "خاموش");
+    pill.textContent = enabled ? (currentLang === "en" ? "ON (Multi-Panel)" : "روشن — پایش چندپنل") : (currentLang === "en" ? "OFF" : "خاموش");
     pill.className = "pill " + (enabled ? "pill-ok" : "pill-warn");
+  }
+  const toggleLabel = enabled ? (currentLang === "en" ? "Turn OFF" : "خاموش کردن") : (currentLang === "en" ? "Turn ON" : "روشن کردن");
+  if (btn) {
+    btn.textContent = toggleLabel;
+    btn.className = "btn btn-sm " + (enabled ? "" : "btn-primary");
+  }
+  if (taBtn) {
+    taBtn.textContent = toggleLabel;
+  }
+  if (chk && !xuiSaving && document.activeElement !== chk) {
+    chk.checked = Boolean(enabled);
+  }
+  if (filter) {
+    filter.style.display = enabled ? "" : "none";
+    const prev = filter.value || "all";
+    const servers = new Map();
+    for (const it of lastXUIInbounds) {
+      const sid = it.server_id || "core";
+      if (!servers.has(sid)) servers.set(sid, `${it.server_name || "Core"}${it.server_ip ? " (" + it.server_ip + ")" : ""}`);
+    }
+    filter.innerHTML = `<option value="all">${currentLang === "en" ? "All servers" : "همه سرورها"}</option>` +
+      [...servers.entries()].map(([id, lbl]) => `<option value="${esc(id)}">${esc(lbl)}</option>`).join("");
+    if ([...filter.options].some((o) => o.value === prev)) filter.value = prev;
   }
   const tb = document.getElementById("xui-tbody");
   if (!tb) return;
   if (!enabled) {
-    tb.innerHTML = `<tr><td colspan="7" class="muted" style="text-align:center;">${currentLang === "en" ? "3X-UI monitoring is OFF by default." : "پایش 3X-UI به‌صورت پیش‌فرض خاموش است. برای مشاهده آمار اینباندها تیک فعال‌سازی را بزنید."}</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="8" class="muted" style="text-align:center;">${currentLang === "en" ? "3X-UI monitoring is OFF by default. Click Turn ON to scan all servers." : "پایش 3X-UI به‌صورت پیش‌فرض خاموش است. برای خواندن خودکار همه پنل‌ها روی «روشن کردن» کلیک کنید."}</td></tr>`;
     return;
   }
-  if (!Array.isArray(list) || list.length === 0) {
-    tb.innerHTML = `<tr><td colspan="7" class="muted" style="text-align:center;">${currentLang === "en" ? "Waiting for agent heartbeat (~10s) to read local x-ui.db..." : "در حال دریافت آمار از ایجنت‌ها (حدود ۱۰ ثانیه بعد از فعال‌سازی بروزرسانی می‌شود)..."}</td></tr>`;
+  const selectedSrv = filter?.value || "all";
+  const rows = lastXUIInbounds.filter((it) => selectedSrv === "all" || (it.server_id || "core") === selectedSrv);
+  if (rows.length === 0) {
+    tb.innerHTML = `<tr><td colspan="8" class="muted" style="text-align:center;">${currentLang === "en" ? "Waiting for agent heartbeat (~10s) to read local x-ui.db..." : "در حال دریافت آمار از ایجنت‌ها (حدود ۱۰ ثانیه بعد از روشن‌کردن بروزرسانی می‌شود)..."}</td></tr>`;
     return;
   }
-  tb.innerHTML = list.map((it) => `
+  const allByDefault = lastXUISelected.size === 0;
+  tb.innerHTML = rows.map((it) => {
+    const key = xuiInboundKey(it);
+    const checked = allByDefault || lastXUISelected.has(key);
+    const panelTag = it.panel_path ? `<div class="muted" dir="ltr" style="font-size:10px;">${esc(it.panel_path)}</div>` : "";
+    return `
     <tr>
-      <td style="text-align:right;"><strong>${esc(it.server_name || "Core")}</strong>${it.server_ip ? ` <span class="muted" dir="ltr" style="font-size:11px;">${esc(it.server_ip)}</span>` : ""}</td>
+      <td style="text-align:center;"><input type="checkbox" ${checked ? "checked" : ""} onchange="toggleXUIInboundSelection('${esc(key)}', this.checked)" /></td>
+      <td style="text-align:right;"><strong>${esc(it.server_name || "Core")}</strong>${it.server_ip ? ` <span class="muted" dir="ltr" style="font-size:11px;">${esc(it.server_ip)}</span>` : ""}${panelTag}</td>
       <td style="text-align:right;">${esc(it.remark)} ${it.simulated ? '<span class="pill pill-warn">Sim</span>' : ''}</td>
       <td style="text-align:center;" dir="ltr">${esc(it.protocol)}</td>
       <td style="text-align:center;" dir="ltr">${esc(it.port)}</td>
       <td style="text-align:center;" dir="ltr">${fmtGB(it.up_bytes)}</td>
       <td style="text-align:center;" dir="ltr">${fmtGB(it.down_bytes)}</td>
       <td style="text-align:center;"><span class="pill ${it.enable === false ? "pill-err" : "pill-ok"}">${it.enable === false ? (currentLang === "en" ? "Disabled" : "غیرفعال") : (currentLang === "en" ? "Active" : "فعال")}</span></td>
-    </tr>`).join("");
+    </tr>`;
+  }).join("");
 }
+
+async function toggleXUIInboundSelection(key, checked) {
+  if (lastXUISelected.size === 0) {
+    for (const it of lastXUIInbounds) lastXUISelected.add(xuiInboundKey(it));
+  }
+  if (checked) lastXUISelected.add(key);
+  else lastXUISelected.delete(key);
+  try {
+    const cur = await api("/api/v1/settings");
+    cur.selected_xui_inbounds = [...lastXUISelected];
+    await api("/api/v1/settings", { method: "PUT", body: JSON.stringify(cur) });
+  } catch (e) {
+    await rbAlert("خطا در ذخیره انتخاب اینباند: " + e.message);
+  }
+}
+
+async function toggleXUIMonitor(forceState) {
+  const next = typeof forceState === "boolean" ? forceState : !lastXUIEnabled;
+  xuiSaving = true;
+  try {
+    await api("/api/v1/integrations/xui", {
+      method: "PUT",
+      body: JSON.stringify({
+        enabled: next,
+        dry_run: false,
+        base_url: "",
+        username: "",
+        password: "",
+      }),
+    });
+    lastXUIEnabled = next;
+    const chk = document.getElementById("xui-enabled-toggle");
+    if (chk) chk.checked = next;
+    const msg = document.getElementById("xui-detect-msg");
+    if (msg) {
+      msg.textContent = next
+        ? "پایش خودکار 3X-UI روشن شد! در حال خواندن تمام فایل‌های x-ui.db روی سرورها (حدود ۱۰ ثانیه)..."
+        : "پایش 3X-UI خاموش شد.";
+    }
+    if (next) {
+      renderXUIInbounds([], true);
+      setTimeout(() => { refreshXUIInbounds(); loadTrafficAudit(); }, 3500);
+      setTimeout(() => { refreshXUIInbounds(); loadTrafficAudit(); }, 11000);
+    } else {
+      renderXUIInbounds([], false);
+      loadTrafficAudit();
+    }
+  } catch (e) {
+    await rbAlert("خطا در تغییر وضعیت پایش 3X-UI: " + e.message);
+  } finally {
+    xuiSaving = false;
+  }
+}
+
+async function toggleDCBillingAlert(enabled) {
+  try {
+    const cur = await api("/api/v1/settings");
+    cur.dc_billing_alert_enabled = Boolean(enabled);
+    await api("/api/v1/settings", { method: "PUT", body: JSON.stringify(cur) });
+  } catch (e) {
+    await rbAlert("خطا در ذخیره تنظیم هشدار ضریب دیتاسنتر: " + e.message);
+  }
+}
+
 async function loadXUIState() {
+  if (xuiSaving) return;
   try {
     const cfg = await api("/api/v1/integrations/xui");
-    const chk = document.getElementById("xui-enabled-toggle");
-    if (chk && document.activeElement !== chk) chk.checked = Boolean(cfg && cfg.enabled);
-    const list = cfg && cfg.enabled ? await api("/api/v1/integrations/xui/inbounds") : [];
-    renderXUIInbounds(list, Boolean(cfg && cfg.enabled));
+    const enabled = Boolean(cfg && cfg.enabled);
+    const list = enabled ? await api("/api/v1/integrations/xui/inbounds") : [];
+    renderXUIInbounds(list, enabled);
   } catch { /* ignore when not authed */ }
 }
 async function refreshXUIInbounds() {
   try {
-    const enabled = Boolean(document.getElementById("xui-enabled-toggle")?.checked);
+    const enabled = Boolean(lastXUIEnabled || document.getElementById("xui-enabled-toggle")?.checked);
     const list = await api("/api/v1/integrations/xui/inbounds");
     renderXUIInbounds(list, enabled);
   } catch (e) {
@@ -3147,6 +3261,10 @@ function renderTrafficAudit(sum) {
   set("ta-total-rx", `${Number(sum.live_total_rx_mbps || 0).toFixed(2)} Mbps`);
   set("ta-total-tx", `${Number(sum.live_total_tx_mbps || 0).toFixed(2)} Mbps`);
   set("ta-total-tun", `${Number(sum.live_total_tunnel_mbps || 0).toFixed(2)} Mbps`);
+  const dcChk = document.getElementById("dc-billing-alert-toggle");
+  if (dcChk && document.activeElement !== dcChk) dcChk.checked = Boolean(sum.dc_billing_alert_enabled);
+  const taXuiBtn = document.getElementById("btn-ta-xui-toggle");
+  if (taXuiBtn) taXuiBtn.textContent = sum.xui_enabled ? (en ? "Turn OFF" : "خاموش کردن") : (en ? "Turn ON" : "روشن کردن");
   if (sum.xui_enabled) {
     const totGB = (Number(sum.xui_total_up_bytes || 0) + Number(sum.xui_total_down_bytes || 0)) / (1024 * 1024 * 1024);
     set("ta-total-xui", `${totGB.toFixed(2)} GB`);

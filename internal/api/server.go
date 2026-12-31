@@ -4352,19 +4352,20 @@ func (s *Server) handleTrafficAudit(w http.ResponseWriter, _ *http.Request, _ se
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"items":                 sum.Items,
-		"total_real_payload_gb": sum.TotalRealPayloadGB,
-		"total_tunnel_raw_gb":   sum.TotalTunnelRawGB,
-		"total_overhead_gb":     sum.TotalOverheadGB,
-		"total_billed_gb":       sum.TotalBilledGB,
-		"anomaly_count":         sum.AnomalyCount,
-		"xui_enabled":           xuiEnabled,
-		"live_overview":         live,
-		"live_total_rx_mbps":    totalRx,
-		"live_total_tx_mbps":    totalTx,
-		"live_total_tunnel_mbps": totalTunMbps,
-		"xui_total_up_bytes":    totalXUIUp,
-		"xui_total_down_bytes":  totalXUIDown,
+		"items":                    sum.Items,
+		"total_real_payload_gb":    sum.TotalRealPayloadGB,
+		"total_tunnel_raw_gb":      sum.TotalTunnelRawGB,
+		"total_overhead_gb":        sum.TotalOverheadGB,
+		"total_billed_gb":          sum.TotalBilledGB,
+		"anomaly_count":            sum.AnomalyCount,
+		"dc_billing_alert_enabled": s.engine.Store.GetSettings().DCBillingAlertEnabled,
+		"xui_enabled":              xuiEnabled,
+		"live_overview":            live,
+		"live_total_rx_mbps":       totalRx,
+		"live_total_tx_mbps":       totalTx,
+		"live_total_tunnel_mbps":   totalTunMbps,
+		"xui_total_up_bytes":       totalXUIUp,
+		"xui_total_down_bytes":     totalXUIDown,
 	})
 }
 
@@ -4418,16 +4419,18 @@ func (s *Server) handleAddTrafficRecord(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	sum := traffic.ComputeAudit(s.engine.Store.ListServers(), s.engine.Store.ListTrafficRecords())
-	for _, it := range sum.Items {
-		if it.ServerID == srv.ID && it.TunnelID == tunID && it.RatioAnomaly {
-			s.engine.RecordEvent(models.Event{
-				Type:     "traffic_billing_anomaly",
-				Severity: "warning",
-				ServerID: srv.ID,
-				Message:  fmt.Sprintf("هشدار ضریب ترافیک دیتاسنتر روی %s: ترافیک واقعی %.2fGB / صورت‌حساب %.2fGB (%.2fx)", srv.Name, in.RealPayloadGB, in.DatacenterBilledGB, it.BillingMultiplier),
-				Actor:    p.Name,
-			})
-			break
+	if s.engine.Store.GetSettings().DCBillingAlertEnabled {
+		for _, it := range sum.Items {
+			if it.ServerID == srv.ID && it.TunnelID == tunID && it.RatioAnomaly {
+				s.engine.RecordEvent(models.Event{
+					Type:     "traffic_billing_anomaly",
+					Severity: "warning",
+					ServerID: srv.ID,
+					Message:  fmt.Sprintf("هشدار ضریب ترافیک دیتاسنتر روی %s: ترافیک واقعی %.2fGB / صورت‌حساب %.2fGB (%.2fx)", srv.Name, in.RealPayloadGB, in.DatacenterBilledGB, it.BillingMultiplier),
+					Actor:    p.Name,
+				})
+				break
+			}
 		}
 	}
 	s.engine.RecordAudit(p.Name, string(p.Role), "traffic_audit_add", srv.ID, "ok", rec.ID, r.RemoteAddr)

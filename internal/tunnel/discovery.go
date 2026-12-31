@@ -303,14 +303,32 @@ func RecoveryCommandForTunnel(t models.Tunnel) (action string, serviceName strin
 	case models.TunnelBackhaul, models.TunnelBackhaulRev,
 		models.TunnelBackhaulTCPMux, models.TunnelBackhaulXtcpmux, models.TunnelBackhaulWS, models.TunnelBackhaulWSS,
 		models.TunnelBackhaulWSMux, models.TunnelBackhaulWSSMux, models.TunnelBackhaulXWsMux,
-		models.TunnelBackhaulAnyTLS, models.TunnelBackhaulTUN:
+		models.TunnelBackhaulAnyTLS, models.TunnelBackhaulTUN,
+		models.TunnelBackhaulIPXICMP, models.TunnelBackhaulIPXGRE, models.TunnelBackhaulIPXIPIP,
+		models.TunnelBackhaulIPXUDP, models.TunnelBackhaulIPXTCP, models.TunnelBackhaulIPXBIP:
 		if strings.HasSuffix(t.InterfaceName, ".service") || strings.HasPrefix(t.InterfaceName, "rahban-bh-") {
-			return "restart_service", t.InterfaceName
+			svc := t.InterfaceName
+			if !strings.HasSuffix(svc, ".service") {
+				svc += ".service"
+			}
+			return "restart_service", svc
 		}
 		if t.InterfaceName != "" {
-			return "restart_service", "rahban-bh-" + t.InterfaceName + ".service"
+			return "restart_service", "rahban-bh-" + strings.TrimPrefix(t.InterfaceName, "bh-") + ".service"
 		}
 		return "restart_service", "backhaul"
+	case models.TunnelRahbanStealth:
+		if t.InterfaceName != "" {
+			name := strings.TrimPrefix(strings.TrimSuffix(t.InterfaceName, ".service"), "rahban-stealth-")
+			return "restart_service", "rahban-stealth-" + name + ".service"
+		}
+		return "verify_health", t.InterfaceName
+	case models.TunnelRahbanStealthL3:
+		if t.InterfaceName != "" {
+			name := strings.TrimPrefix(strings.TrimSuffix(t.InterfaceName, ".service"), "rahban-stealth-l3-")
+			return "restart_service", "rahban-stealth-l3-" + name + ".service"
+		}
+		return "verify_health", t.InterfaceName
 	case models.TunnelIPXICMP, models.TunnelIPXBIP:
 		return "apply_route", t.InterfaceName
 	case models.TunnelRathole, models.TunnelRatholeRev:
@@ -331,7 +349,7 @@ func RecoveryCommandForTunnel(t models.Tunnel) (action string, serviceName strin
 		return "restart_service", "chisel"
 	case models.TunnelFRP:
 		return "restart_service", "frp"
-	case models.TunnelGRE, models.TunnelIPIP, models.TunnelVXLAN:
+	case models.TunnelGRE, models.TunnelGRE6, models.TunnelGRELink, models.TunnelIPIP, models.TunnelVXLAN, models.TunnelSIT:
 		return "apply_route", t.InterfaceName
 	default:
 		return "verify_health", t.InterfaceName

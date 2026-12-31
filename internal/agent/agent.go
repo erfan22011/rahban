@@ -562,24 +562,37 @@ func (a *Agent) reportCommandResult(ctx context.Context, commandID string, res C
 	return nil
 }
 
-// readLocalXUIInbounds reads 3X-UI / X-UI inbound traffic counters directly from the local
-// SQLite database in strict read-only mode (?mode=ro) without requiring panel credentials.
+// readLocalXUIInbounds scans ALL local 3X-UI / X-UI SQLite databases on the server in strict
+// read-only mode (?mode=ro) without requiring panel credentials.
 func readLocalXUIInbounds(ctx context.Context) []models.XUIInboundStat {
 	if runtime.GOOS != "linux" {
 		return nil
 	}
-	dbPath := ""
-	for _, p := range []string{"/etc/x-ui/x-ui.db", "/usr/local/x-ui/x-ui.db"} {
+	seen := map[string]bool{}
+	var dbPaths []string
+	addIfDB := func(p string) {
+		p = filepath.Clean(p)
+		if seen[p] {
+			return
+		}
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			dbPath = p
-			break
+			seen[p] = true
+			dbPaths = append(dbPaths, p)
 		}
 	}
-	if dbPath == "" {
+	for _, p := range []string{"/etc/x-ui/x-ui.db", "/usr/local/x-ui/x-ui.db"} {
+		addIfDB(p)
+	}
+	for _, pat := range []string{"/etc/*x-ui*/x-ui.db", "/usr/local/*x-ui*/x-ui.db", "/opt/*x-ui*/x-ui.db"} {
+		if matches, err := filepath.Glob(pat); err == nil {
+			for _, m := range matches {
+				addIfDB(m)
+			}
+		}
+	}
+	if len(dbPaths) == 0 {
 		return nil
 	}
-	qCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
 	const py = `import sqlite3, json, sys
 con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True, timeout=2)
 cur = con.cursor()
@@ -587,6 +600,7 @@ cur.execute("SELECT id, remark, protocol, port, enable, up, down FROM inbounds O
 out = []
 for r in cur.fetchall():
     out.append({
+        "panel_path": sys.argv[1],
         "id": int(r[0] or 0),
         "remark": str(r[1] or ""),
         "protocol": str(r[2] or ""),
@@ -597,13 +611,19 @@ for r in cur.fetchall():
     })
 con.close()
 print(json.dumps(out))`
-	out, err := exec.CommandContext(qCtx, "python3", "-c", py, dbPath).Output()
-	if err != nil {
-		return nil
+	var all []models.XUIInboundStat
+	for _, dbPath := range dbPaths {
+		qCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		out, err := exec.CommandContext(qCtx, "python3", "-c", py, dbPath).Output()
+		cancel()
+		if err != nil {
+			continue
+		}
+		var stats []models.XUIInboundStat
+		if err := json.Unmarshal(bytes.TrimSpace(out), &stats); err != nil {
+			continue
+		}
+		all = append(all, stats...)
 	}
-	var stats []models.XUIInboundStat
-	if err := json.Unmarshal(bytes.TrimSpace(out), &stats); err != nil {
-		return nil
-	}
-	return stats
+	return all
 }

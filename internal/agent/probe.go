@@ -46,7 +46,21 @@ func ExecuteCommandStructured(ctx context.Context, cmd models.AgentCommand) Comm
 	}
 	switch cmd.Action {
 	case "verify_health":
-		if addr := cmd.Params["endpoint"]; addr != "" {
+		addr := strings.TrimSpace(cmd.Params["endpoint"])
+		if addr == "" {
+			rem := strings.TrimSpace(cmd.Params["remote_endpoint"])
+			port := strings.TrimSpace(cmd.Params["tunnel_port"])
+			if rem != "" {
+				if strings.Contains(rem, ":") {
+					addr = rem
+				} else if port != "" && port != "0" {
+					addr = net.JoinHostPort(rem, port)
+				} else {
+					addr = net.JoinHostPort(rem, "22")
+				}
+			}
+		}
+		if addr != "" {
 			ok, lat := ProbeEndpoint(addr, 3*time.Second)
 			if !ok {
 				return CommandResult{Status: "failed", Output: "endpoint unreachable: " + addr, ErrText: "endpoint unreachable"}

@@ -106,6 +106,7 @@ type XUIInboundStat struct {
 	ServerID   string `json:"server_id,omitempty"`
 	ServerName string `json:"server_name,omitempty"`
 	ServerIP   string `json:"server_ip,omitempty"`
+	PanelPath  string `json:"panel_path,omitempty"`
 	ID         int    `json:"id"`
 	Remark     string `json:"remark"`
 	Protocol   string `json:"protocol"`
@@ -465,6 +466,8 @@ type Settings struct {
 	BackupRetention         int            `json:"backup_retention"`
 	RateLimitPerMin         int            `json:"rate_limit_per_min"`
 	DiscoverExternalTunnels bool           `json:"discover_external_tunnels"`
+	DCBillingAlertEnabled   bool           `json:"dc_billing_alert_enabled"`
+	SelectedXUIInbounds     []string       `json:"selected_xui_inbounds,omitempty"`
 	Failover                FailoverPolicy `json:"failover"`
 	Recovery                RecoveryPolicy `json:"recovery"`
 }

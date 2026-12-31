@@ -975,6 +975,13 @@ func (e *Engine) handleTunnelRecovery(t *models.Tunnel, policy models.RecoveryPo
 	if t.TunnelPort > 0 {
 		baseParams["tunnel_port"] = fmt.Sprintf("%d", t.TunnelPort)
 	}
+	if dstEP != "" {
+		if strings.Contains(dstEP, ":") {
+			baseParams["endpoint"] = dstEP
+		} else if t.TunnelPort > 0 {
+			baseParams["endpoint"] = net.JoinHostPort(dstEP, fmt.Sprintf("%d", t.TunnelPort))
+		}
+	}
 	if srcCIDR != "" {
 		baseParams["tunnel_cidr"] = srcCIDR
 	}
@@ -992,9 +999,14 @@ func (e *Engine) handleTunnelRecovery(t *models.Tunnel, policy models.RecoveryPo
 			UpdatedAt: now,
 		})
 	}
-	// Mirror recovery to peer server for point-to-point kernel tunnels (gre, ipip, vxlan)
+	// Mirror recovery to peer server for dual-endpoint tunnels (kernel, backhaul, stealth).
 	tLower := strings.ToLower(string(t.Type))
-	if t.TargetServerID != "" && t.TargetServerID != t.SourceServerID && (tLower == "gre" || tLower == "ipip" || tLower == "vxlan") {
+	isDualEndpoint := tLower == "gre" || tLower == "gre6" || tLower == "gre_link" ||
+		tLower == "ipip" || tLower == "vxlan" || tLower == "sit" ||
+		strings.HasPrefix(tLower, "backhaul") ||
+		tLower == "rahban_stealth" || tLower == "rahban_stealth_l3"
+	mirrored := false
+	if t.TargetServerID != "" && t.TargetServerID != t.SourceServerID && isDualEndpoint {
 		peerParams := make(map[string]string, len(baseParams))
 		for k, v := range baseParams {
 			peerParams[k] = v
@@ -1002,6 +1014,9 @@ func (e *Engine) handleTunnelRecovery(t *models.Tunnel, policy models.RecoveryPo
 		peerParams["local_endpoint"] = dstEP
 		peerParams["remote_endpoint"] = srcEP
 		peerParams["enable_fwd"] = dstEnableFwd
+		if srcEP != "" && !strings.Contains(srcEP, ":") && t.TunnelPort > 0 {
+			peerParams["endpoint"] = net.JoinHostPort(srcEP, fmt.Sprintf("%d", t.TunnelPort))
+		}
 		if dstCIDR != "" {
 			peerParams["tunnel_cidr"] = dstCIDR
 		}
@@ -1017,15 +1032,20 @@ func (e *Engine) handleTunnelRecovery(t *models.Tunnel, policy models.RecoveryPo
 			CreatedAt: now,
 			UpdatedAt: now,
 		})
+		mirrored = true
 	}
 
+	dirLabel := "تک‌طرفه"
+	if mirrored {
+		dirLabel = "دوطرفه"
+	}
 	e.RecordEvent(models.Event{
 		Type:      "tunnel_recovery",
 		Severity:  "warning",
 		Category:  models.FailTunnel,
 		ServerID:  t.SourceServerID,
 		TunnelID:  t.ID,
-		Message:   fmt.Sprintf("درخواست خودترمیمی دوطرفه تانل %s (%s / %s) صادر شد", t.Name, action, diag.Signature),
+		Message:   fmt.Sprintf("درخواست خودترمیمی %s تانل %s (%s / %s) صادر شد", dirLabel, t.Name, action, diag.Signature),
 		Details:   diag.Summary,
 		Actor:     "self-healing-engine",
 		Simulated: t.Simulated,

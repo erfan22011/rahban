@@ -326,7 +326,13 @@
             <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-real">ورودی زنده سرورها (Rx)</div><div class="kpi-val" dir="ltr" id="ta-total-rx">0.00 Mbps</div></div>
             <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-raw">خروجی زنده سرورها (Tx)</div><div class="kpi-val" dir="ltr" id="ta-total-tx">0.00 Mbps</div></div>
             <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-ovh">پهنای باند تانل‌ها</div><div class="kpi-val" dir="ltr" id="ta-total-tun">0.00 Mbps</div></div>
-            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-anom">جمع ترافیک 3X-UI</div><div class="kpi-val" dir="ltr" id="ta-total-xui">خاموش</div></div>
+            <div class="card kpi-card">
+              <div class="kpi-label" id="ta-lbl-anom" style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                <span>جمع ترافیک 3X-UI</span>
+                <button type="button" class="btn btn-sm" id="btn-ta-xui-toggle" onclick="toggleXUIMonitor()" style="padding:2px 8px;font-size:11px;">روشن کردن</button>
+              </div>
+              <div class="kpi-val" dir="ltr" id="ta-total-xui">خاموش</div>
+            </div>
           </div>
           <div class="card" style="margin-bottom:14px;">
             <div class="card-head">
@@ -341,7 +347,13 @@
             </div>
           </div>
           <details class="card" id="traffic-audit-card">
-            <summary style="cursor:pointer;font-weight:600;padding:4px 0;">مقایسه اختیاری فاکتور دیتاسنتر و محاسبه ضریب (ثبت دستی)</summary>
+            <summary style="cursor:pointer;font-weight:600;padding:4px 0;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+              <span>مقایسه اختیاری فاکتور دیتاسنتر و محاسبه ضریب (ثبت دستی)</span>
+              <label class="checkbox-row" onclick="event.stopPropagation();" style="font-size:12px;font-weight:500;">
+                <input type="checkbox" id="dc-billing-alert-toggle" onchange="toggleDCBillingAlert(this.checked)" />
+                <span>هشدار ضریب دیتاسنتر</span>
+              </label>
+            </summary>
             <div style="margin-top:12px;">
               <form id="traffic-audit-form" class="form-row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px;">
                 <select name="server_id" id="ta-server-select" style="min-width:165px;" required></select>
@@ -401,14 +413,18 @@
             </div>
             <div style="display:flex;gap:8px;align-items:center;">
               <span class="pill pill-warn" id="xui-status-pill">خاموش</span>
+              <button class="btn btn-primary btn-sm" id="btn-xui-toggle" type="button" onclick="toggleXUIMonitor()">روشن کردن</button>
               <button class="btn btn-sm" id="btn-detect-xui" type="button">شناسایی خودکار</button>
             </div>
           </div>
-          <p class="muted" id="xui-detect-msg" style="margin-bottom:12px;font-size:12px;">با فعال‌سازی این گزینه، ایجنت‌ها به‌صورت فقط‌خواندنی (<code>?mode=ro</code>) آمار اینباندهای 3X-UI تمام سرورها را همزمان می‌خوانند — بدون نیاز به نام کاربری یا رمز عبور.</p>
+          <p class="muted" id="xui-detect-msg" style="margin-bottom:12px;font-size:12px;">با روشن‌کردن، ایجنت‌ها تمام فایل‌های <code>x-ui.db</code> روی هر سرور را به‌صورت فقط‌خواندنی (<code>?mode=ro</code>) می‌خوانند — بدون نیاز به رمز. پس از روشن‌شدن می‌توانید سرور و اینباندهای مورد نظر را انتخاب کنید.</p>
           <form id="xui-form" class="stack-form" autocomplete="off">
             <div class="form-row" style="margin-top:0;margin-bottom:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-              <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
-                <label class="checkbox-row" style="font-weight:600;"><input type="checkbox" name="enabled" id="xui-enabled-toggle" /> فعال‌سازی پایش همزمان تمام پنل‌های 3X-UI</label>
+              <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+                <label class="checkbox-row" style="font-weight:600;"><input type="checkbox" name="enabled" id="xui-enabled-toggle" onchange="toggleXUIMonitor(this.checked)" /> فعال‌سازی پایش همزمان تمام پنل‌های 3X-UI</label>
+                <select id="xui-server-filter" onchange="renderXUIInbounds(lastXUIInbounds, lastXUIEnabled)" style="min-width:170px;display:none;">
+                  <option value="all">همه سرورها</option>
+                </select>
                 <label class="checkbox-row" style="display:none;"><input type="checkbox" name="dry_run" /> حالت Dry-Run</label>
               </div>
               <div style="display:flex;gap:8px;">
@@ -427,7 +443,7 @@
           </form>
           <div class="table-wrap" style="margin-top:12px;">
             <table>
-              <thead><tr><th style="text-align:right;">سرور</th><th style="text-align:right;">اینباند</th><th style="text-align:center;">پروتکل</th><th style="text-align:center;">پورت</th><th style="text-align:center;">آپلود</th><th style="text-align:center;">دانلود</th><th style="text-align:center;">وضعیت</th></tr></thead>
+              <thead><tr><th style="text-align:center;width:44px;">پایش</th><th style="text-align:right;">سرور / پنل</th><th style="text-align:right;">اینباند</th><th style="text-align:center;">پروتکل</th><th style="text-align:center;">پورت</th><th style="text-align:center;">آپلود</th><th style="text-align:center;">دانلود</th><th style="text-align:center;">وضعیت</th></tr></thead>
               <tbody id="xui-tbody"></tbody>
             </table>
           </div>
@@ -947,6 +963,6 @@
       </div>
     </div>
   </div>
-  <script src="app.js?v=20261231v45"></script>
+  <script src="app.js?v=20261231v46"></script>
 </body>
 </html>
