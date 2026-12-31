@@ -359,6 +359,22 @@ func (s *Server) handleAddServer(w http.ResponseWriter, r *http.Request, p secur
 	if in.SSHPort <= 0 || in.SSHPort > 65535 {
 		in.SSHPort = 22
 	}
+	trimmedIP := strings.TrimSpace(in.IP)
+	for _, existing := range s.engine.Store.ListServers() {
+		if existing.MembershipState == models.MembershipRemoved {
+			continue
+		}
+		exPort := existing.SSHPort
+		if exPort <= 0 {
+			exPort = 22
+		}
+		if strings.TrimSpace(existing.IP) == trimmedIP && exPort == in.SSHPort {
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error": fmt.Sprintf("این سرور (%s:%d) قبلاً با نام «%s» ثبت شده است.", trimmedIP, in.SSHPort, existing.Name),
+			})
+			return
+		}
+	}
 	sshUser := strings.TrimSpace(in.SSHUser)
 	if sshUser == "" {
 		sshUser = "root"

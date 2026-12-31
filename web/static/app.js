@@ -2233,35 +2233,48 @@ function closeServerForm() {
   document.getElementById("add-server-form").reset();
   document.getElementById("srv-edit-id").value = "";
 }
+let _savingServer = false;
 async function saveServer(ev) {
   ev.preventDefault();
-  const f = new FormData(ev.target);
-  const editId = String(f.get("edit_id") || "").trim();
-  const payload = {
-    name: String(f.get("name") || "").trim(),
-    ip: String(f.get("ip") || "").trim(),
-    ssh_port: Number(f.get("ssh_port")) || 22,
-    ssh_user: String(f.get("ssh_user") || "root").trim() || "root",
-    location: String(f.get("location") || "foreign"),
-    role: String(f.get("role") || "standby"),
-    tunnel_type: String(f.get("tunnel_type") || "auto"),
-    auto_heal_disabled: f.get("auto_heal") !== "on",
-    auth_secret: String(f.get("auth_secret") || ""),
-  };
-  let res;
-  if (editId) {
-    res = await api(`/api/v1/servers/${encodeURIComponent(editId)}`, { method: "PUT", body: JSON.stringify(payload) });
-  } else {
-    res = await api("/api/v1/servers", { method: "POST", body: JSON.stringify(payload) });
+  if (_savingServer) return;
+  _savingServer = true;
+  const subBtn = document.getElementById("srv-submit-btn");
+  const prevText = subBtn ? subBtn.textContent : "";
+  if (subBtn) { subBtn.disabled = true; subBtn.textContent = currentLang === "en" ? "Saving..." : "در حال ثبت..."; }
+  try {
+    const f = new FormData(ev.target);
+    const editId = String(f.get("edit_id") || "").trim();
+    const payload = {
+      name: String(f.get("name") || "").trim(),
+      ip: String(f.get("ip") || "").trim(),
+      ssh_port: Number(f.get("ssh_port")) || 22,
+      ssh_user: String(f.get("ssh_user") || "root").trim() || "root",
+      location: String(f.get("location") || "foreign"),
+      role: String(f.get("role") || "standby"),
+      tunnel_type: String(f.get("tunnel_type") || "auto"),
+      auto_heal_disabled: f.get("auto_heal") !== "on",
+      auth_secret: String(f.get("auth_secret") || ""),
+    };
+    let res;
+    if (editId) {
+      res = await api(`/api/v1/servers/${encodeURIComponent(editId)}`, { method: "PUT", body: JSON.stringify(payload) });
+    } else {
+      res = await api("/api/v1/servers", { method: "POST", body: JSON.stringify(payload) });
+    }
+    if (res && typeof res.ssh_reachable === "boolean") {
+      const msg = res.ssh_reachable
+        ? (currentLang === "en" ? `Server saved. SSH port reachable (${Number(res.latency_ms || 0).toFixed(1)} ms).` : `سرور ثبت شد. پورت SSH در دسترس است (${Number(res.latency_ms || 0).toFixed(1)} ms).`)
+        : (currentLang === "en" ? "Server saved, but SSH port is currently unreachable." : "سرور ثبت شد، اما پورت SSH فعلاً در دسترس نیست.");
+      await rbAlert(msg);
+    }
+    closeServerForm();
+    refreshAll();
+  } catch (e) {
+    await rbAlert(e.message || (currentLang === "en" ? "Failed to save server." : "خطا در ثبت سرور."));
+  } finally {
+    _savingServer = false;
+    if (subBtn) { subBtn.disabled = false; subBtn.textContent = prevText; }
   }
-  if (res && typeof res.ssh_reachable === "boolean") {
-    const msg = res.ssh_reachable
-      ? (currentLang === "en" ? `Server saved. SSH port reachable (${Number(res.latency_ms || 0).toFixed(1)} ms).` : `سرور ثبت شد. پورت SSH در دسترس است (${Number(res.latency_ms || 0).toFixed(1)} ms).`)
-      : (currentLang === "en" ? "Server saved, but SSH port is currently unreachable." : "سرور ثبت شد، اما پورت SSH فعلاً در دسترس نیست.");
-    await rbAlert(msg);
-  }
-  closeServerForm();
-  refreshAll();
 }
 async function toggleServerAutoHeal(id, enabled) {
   await api(`/api/v1/servers/${encodeURIComponent(id)}`, {
