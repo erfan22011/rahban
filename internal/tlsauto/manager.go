@@ -182,11 +182,18 @@ func (m *Manager) generateSelfSigned(domain string) (Status, error) {
 		return Status{}, err
 	}
 	now := time.Now().UTC()
+	dnsNames := []string{"localhost"}
+	ips := []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}
+	if parsedIP := net.ParseIP(domain); parsedIP != nil {
+		ips = append(ips, parsedIP)
+	} else {
+		dnsNames = append([]string{domain}, dnsNames...)
+	}
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: domain, Organization: []string{"Sentinel Panel"}},
-		DNSNames:     []string{domain, "localhost"},
-		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+		Subject:      pkix.Name{CommonName: domain, Organization: []string{"Rahban Panel"}},
+		DNSNames:     dnsNames,
+		IPAddresses:  ips,
 		NotBefore:    now.Add(-5 * time.Minute),
 		NotAfter:     now.Add(365 * 24 * time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,

@@ -87,6 +87,16 @@ func (a *AuthManager) RotateAdminToken(current, next string) error {
 	return nil
 }
 
+// SetRateLimit dynamically updates the per-client requests/minute limit at runtime.
+func (a *AuthManager) SetRateLimit(limitPerMin int) {
+	if limitPerMin <= 0 {
+		limitPerMin = 240
+	}
+	a.mu.Lock()
+	a.limitPerMin = limitPerMin
+	a.mu.Unlock()
+}
+
 func (a *AuthManager) CanPerform(role Role, required Role) bool {
 	order := map[Role]int{
 		RoleViewer:   1,

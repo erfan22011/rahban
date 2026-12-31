@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -107,12 +109,16 @@ func NewEngine(cfg config.CoreConfig) (*Engine, error) {
 	cl.LeaseExpiresAt = time.Now().UTC().Add(5 * time.Minute)
 	_ = st.SaveCluster(cl)
 
+	initRPM := cfg.RateLimitPerMin
+	if stRPM := st.GetSettings().RateLimitPerMin; stRPM > 0 {
+		initRPM = stRPM
+	}
 	e := &Engine{
 		Cfg:        cfg,
 		Store:      st,
 		Encrypt:    enc,
 		PKI:        pki,
-		Auth:       security.NewAuthManager(cfg.AdminToken, cfg.RateLimitPerMin, cfg.DevMode),
+		Auth:       security.NewAuthManager(cfg.AdminToken, initRPM, cfg.DevMode),
 		Backup:     bkp,
 		CF:         cloudflare.NewClient(enc),
 		Arvan:      arvancloud.NewClient(enc),
@@ -275,21 +281,37 @@ func (e *Engine) SendBackupStatusReport(ctx context.Context, actor string) error
 			activeTun++
 		}
 	}
+	dnsRecs := e.Store.ListDNSRecords()
+	settings := e.Store.GetSettings()
 	snap, _ := json.Marshal(map[string]any{
-		"servers": len(servers),
-		"tunnels": len(tunnels),
-		"at":      time.Now().UTC(),
+		"servers":  servers,
+		"tunnels":  tunnels,
+		"dns":      dnsRecs,
+		"settings": settings,
+		"taken_at": time.Now().UTC(),
 	})
-	rec, err := e.Backup.CreateSnapshot("cluster", "scheduled_report", "12h automated backup report", snap)
+	rec, err := e.Backup.CreateSnapshot("cluster", "scheduled_report", "12h automated full encrypted backup report", snap)
 	if err != nil {
 		return err
 	}
+	if maxKeep := settings.BackupRetention; maxKeep > 0 {
+		_ = e.Backup.Prune(maxKeep)
+	}
 	title := "Rahban — گزارش دوره‌ای و بکاپ رمزنگاری‌شده"
-	body := fmt.Sprintf("سرورها: %d سالم / %d قطع\nتانل‌ها: %d فعال / %d قطع\nبکاپ: %s (SHA256: %.12s...)\nزمان: %s",
+	body := fmt.Sprintf("سرورها: %d سالم / %d قطع\nتانل‌ها: %d فعال / %d قطع\nبکاپ کامل: %s (SHA256: %.12s...)\nزمان: %s",
 		healthySrv, failedSrv, activeTun, downTun, rec.ID, rec.SHA256, time.Now().UTC().Format("2006-01-02 15:04 UTC"))
 	cfg := e.GetNotifyConfig()
-	if err := e.Notifier.SendReport(ctx, cfg, title, body); err != nil {
-		return err
+	sentDoc := false
+	if encBytes, readErr := os.ReadFile(rec.FilePath); readErr == nil && len(encBytes) > 0 && len(encBytes) <= 45*1024*1024 {
+		caption := title + "\n" + body
+		if err := e.Notifier.SendDocument(ctx, cfg, filepath.Base(rec.FilePath), encBytes, caption); err == nil {
+			sentDoc = true
+		}
+	}
+	if !sentDoc {
+		if err := e.Notifier.SendReport(ctx, cfg, title, body); err != nil {
+			return err
+		}
 	}
 	e.notifyMu.Lock()
 	e.lastBackupReportAt = time.Now().UTC()
@@ -818,7 +840,14 @@ func (e *Engine) QueueEncryptedDNSRelay(acc *models.CloudflareAccount, rec *mode
 func (e *Engine) pickFallbackForRecord(rec *models.DNSRecord, excludeID string, defaultTarget *models.Server) *models.Server {
 	settings := e.Store.GetSettings()
 	if settings.Failover.MeshRotationEnabled {
-		if rot := e.pickRotatedServer(excludeID); rot != nil {
+		targetIsIran := false
+		hasRegion := false
+		if orig, ok := e.Store.GetServer(excludeID); ok {
+			hasRegion = true
+			loc := strings.ToLower(strings.TrimSpace(orig.Location))
+			targetIsIran = loc == "iran" || strings.Contains(strings.ToLower(orig.Region), "iran") || strings.Contains(strings.ToLower(orig.Region), "ir")
+		}
+		if rot := e.pickRotatedServer(excludeID, hasRegion, targetIsIran); rot != nil {
 			return rot
 		}
 	}
@@ -836,9 +865,9 @@ func (e *Engine) pickFallbackForRecord(rec *models.DNSRecord, excludeID string, 
 	return defaultTarget
 }
 
-// pickRotatedServer selects any healthy, eligible Iran/Foreign candidate across the whole mesh
-// when optional MeshRotationEnabled is ON, avoiding pinning recovery to a single node.
-func (e *Engine) pickRotatedServer(excludeID string) *models.Server {
+// pickRotatedServer selects the best healthy, eligible candidate within the same region
+// (Iran -> Iran, Foreign -> Foreign) when MeshRotationEnabled is ON, avoiding cross-region jumps.
+func (e *Engine) pickRotatedServer(excludeID string, filterRegion, wantIran bool) *models.Server {
 	now := time.Now().UTC()
 	tuns := e.Store.ListTunnels()
 	var best *models.Server
@@ -846,6 +875,13 @@ func (e *Engine) pickRotatedServer(excludeID string) *models.Server {
 	for _, s := range e.Store.ListServers() {
 		if s.ID == excludeID || s.AutoHealDisabled {
 			continue
+		}
+		if filterRegion {
+			loc := strings.ToLower(strings.TrimSpace(s.Location))
+			isIran := loc == "iran" || strings.Contains(strings.ToLower(s.Region), "iran") || strings.Contains(strings.ToLower(s.Region), "ir")
+			if isIran != wantIran {
+				continue
+			}
 		}
 		if !cluster.EvaluateEligibility(s, tuns, now, cluster.DefaultMaxHeartbeatAge).Eligible {
 			continue

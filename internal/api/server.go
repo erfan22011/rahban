@@ -3245,8 +3245,27 @@ func (s *Server) handleBootstrapProvision(w http.ResponseWriter, r *http.Request
 			Details: "حالت Dry-Run: آماده نصب خودکار Agent با mTLS و systemd.",
 		})
 	} else {
-		if req.CoreURL == "" {
-			req.CoreURL = "https://" + s.engine.Cfg.AgentListenAddr
+		if strings.TrimSpace(req.CoreURL) == "" {
+			_, port, err := net.SplitHostPort(s.engine.Cfg.AgentListenAddr)
+			if err != nil || port == "" {
+				port = "9443"
+			}
+			host := r.Host
+			if h, _, err := net.SplitHostPort(r.Host); err == nil && h != "" {
+				host = h
+			}
+			if host == "" || host == "0.0.0.0" || host == "::" || host == "127.0.0.1" || host == "localhost" {
+				for _, srv := range s.engine.Store.ListServers() {
+					if srv.Role == models.RoleTransit && srv.IP != "" {
+						host = srv.IP
+						break
+					}
+				}
+			}
+			if host == "" {
+				host = "127.0.0.1"
+			}
+			req.CoreURL = "https://" + net.JoinHostPort(host, port)
 		}
 		agentBin := "/usr/local/bin/sentinel-agent"
 		if _, err := os.Stat(agentBin); err != nil {
@@ -3300,7 +3319,7 @@ func (s *Server) handleBootstrapProvision(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleGetNotifications(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
-	writeJSON(w, http.StatusOK, s.engine.GetNotifyConfig())
+	writeJSON(w, http.StatusOK, s.engine.GetNotifyConfig().Sanitized())
 }
 
 func (s *Server) handleUpdateNotifications(w http.ResponseWriter, r *http.Request, p security.Principal) {
@@ -3362,7 +3381,7 @@ func (s *Server) handleUpdateNotifications(w http.ResponseWriter, r *http.Reques
 	}
 	s.engine.SetNotifyConfig(cfg)
 	s.engine.RecordAudit(p.Name, string(p.Role), "notifications_update", "global", "ok", "updated", r.RemoteAddr)
-	writeJSON(w, http.StatusOK, cfg)
+	writeJSON(w, http.StatusOK, cfg.Sanitized())
 }
 
 func (s *Server) handleSendTestReport(w http.ResponseWriter, r *http.Request, p security.Principal) {
@@ -3374,7 +3393,7 @@ func (s *Server) handleSendTestReport(w http.ResponseWriter, r *http.Request, p 
 }
 
 func (s *Server) handleGetProvider(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
-	writeJSON(w, http.StatusOK, s.engine.GetProviderConfig())
+	writeJSON(w, http.StatusOK, s.engine.GetProviderConfig().Sanitized())
 }
 
 func (s *Server) handleUpdateProvider(w http.ResponseWriter, r *http.Request, p security.Principal) {
@@ -3413,7 +3432,7 @@ func (s *Server) handleUpdateProvider(w http.ResponseWriter, r *http.Request, p 
 	}
 	s.engine.SetProviderConfig(cfg)
 	s.engine.RecordAudit(p.Name, string(p.Role), "provider_update", cfg.Provider, "ok", "updated", r.RemoteAddr)
-	writeJSON(w, http.StatusOK, cfg)
+	writeJSON(w, http.StatusOK, cfg.Sanitized())
 }
 
 func (s *Server) handleProviderReboot(w http.ResponseWriter, r *http.Request, p security.Principal) {
@@ -3531,6 +3550,9 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request, p 
 		return
 	}
 	_ = s.engine.Store.SaveSettings(st)
+	if st.RateLimitPerMin > 0 {
+		s.engine.Auth.SetRateLimit(st.RateLimitPerMin)
+	}
 	s.engine.RecordAudit(p.Name, string(p.Role), "settings_update", "global", "ok", "updated policies", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, st)
 }

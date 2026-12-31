@@ -2193,9 +2193,9 @@ function renderSettings(st) {
       <label>${en ? "Circuit Window (s)" : "پنجره Circuit Breaker (ثانیه)"}: <input name="window_sec" type="number" value="${esc(st.recovery.window_sec)}" /></label>
       <label>${en ? "Rate Limit (req/min)" : "Rate Limit (درخواست/دقیقه)"}: <input name="rate_limit" type="number" value="${esc(st.rate_limit_per_min)}" /></label>
     </div>
-    <div class="form-row">
-      <label class="checkbox-row"><input type="checkbox" name="cf_auto" ${st.failover.auto_switch_cloudflare ? "checked" : ""} /> ${en ? "Auto-switch Cloudflare on Failover" : "تعویض خودکار Cloudflare هنگام Failover"}</label>
-      <label class="checkbox-row"><input type="checkbox" name="mesh_rotation" ${st.failover.mesh_rotation_enabled ? "checked" : ""} /> ${en ? "Iran/Foreign Mesh Rotation (Default: OFF)" : "چرخش هوشمند ایران/خارج (پیش‌فرض: خاموش)"}</label>
+    <div class="form-row" style="flex-wrap:wrap;gap:10px 18px;align-items:center;">
+      <label class="checkbox-row"><input type="checkbox" name="cf_auto" ${st.failover.auto_switch_cloudflare ? "checked" : ""} /> ${en ? "Auto-switch Cloudflare / ArvanCloud on Failover" : "تعویض خودکار Cloudflare / ArvanCloud هنگام Failover"}</label>
+      <label class="checkbox-row"><input type="checkbox" name="mesh_rotation" ${st.failover.mesh_rotation_enabled ? "checked" : ""} /> ${en ? "Same-Region Mesh Rotation (Default: OFF)" : "چرخش هوشمند هم‌منطقه (ایران↔ایران / خارج↔خارج — پیش‌فرض: خاموش)"}</label>
       <label class="checkbox-row"><input type="checkbox" name="bkp_first" ${st.recovery.require_backup_first ? "checked" : ""} /> ${en ? "Require Backup Before Changes" : "الزام به بکاپ‌گیری قبل از هر تغییر"}</label>
       <label class="checkbox-row"><input type="checkbox" name="to_standby" ${st.recovery.auto_return_to_standby ? "checked" : ""} /> ${en ? "Return Recovered Server to Standby First" : "بازگشت سرور ترمیم‌شده به Standby قبل از ترافیک"}</label>
     </div>
@@ -2987,7 +2987,7 @@ async function saveNotifications(ev) {
 async function saveProvider(ev) {
   ev.preventDefault();
   const f = new FormData(ev.target);
-  await api("/api/v1/provider", {
+  const res = await api("/api/v1/provider", {
     method: "PUT",
     body: JSON.stringify({
       enabled: f.get("enabled") === "on",
@@ -2997,7 +2997,42 @@ async function saveProvider(ev) {
       endpoint: f.get("endpoint"),
     }),
   });
+  const hint = document.getElementById("provider-token-hint");
+  if (hint) hint.textContent = res && res.masked_token ? `توکن ذخیره‌شده: ${res.masked_token}` : "";
   await rbAlert("تنظیمات Provider OOB ذخیره شد.");
+}
+
+async function loadProviderForm() {
+  const form = document.getElementById("provider-form");
+  if (!form) return;
+  try {
+    const cfg = await api("/api/v1/provider");
+    if (form.elements.enabled) form.elements.enabled.checked = !!cfg.enabled;
+    if (form.elements.provider && cfg.provider) form.elements.provider.value = cfg.provider;
+    if (form.elements.server_ref && document.activeElement !== form.elements.server_ref) {
+      form.elements.server_ref.value = cfg.server_ref || "";
+    }
+    if (form.elements.endpoint && document.activeElement !== form.elements.endpoint) {
+      form.elements.endpoint.value = cfg.endpoint || "";
+    }
+    const hint = document.getElementById("provider-token-hint");
+    if (hint) hint.textContent = cfg.masked_token ? `توکن ذخیره‌شده: ${cfg.masked_token}` : "توکن هنوز ثبت نشده است.";
+  } catch { /* ignore when not authed */ }
+}
+
+async function loadSSLStatus() {
+  const el = document.getElementById("ssl-status-text");
+  if (!el) return;
+  try {
+    const st = await api("/api/v1/ssl/status");
+    if (st && (st.domain || st.message)) {
+      el.textContent = `${st.domain || "—"} (${st.mode || "tls"}) — ${st.message || (st.enabled ? "فعال" : "غیرفعال")}`;
+    } else {
+      el.textContent = "گواهی فعال بارگذاری نشد.";
+    }
+  } catch {
+    el.textContent = "خطا در خواندن وضعیت SSL";
+  }
 }
 
 async function runProvision(ev) {
@@ -3014,6 +3049,7 @@ async function runProvision(ev) {
         ssh_port: Number(f.get("ssh_port")),
         username: f.get("username"),
         auth_secret: f.get("auth_secret"),
+        core_url: String(f.get("core_url") || "").trim(),
         dry_run: f.get("dry_run") === "on",
       }),
     });
@@ -3965,6 +4001,25 @@ if ("serviceWorker" in navigator) {
   });
 }
 
+document.getElementById("btn-provider-reboot")?.addEventListener("click", async () => {
+  const ok = await rbConfirm("آیا مطمئن هستید که می‌خواهید سرور متصل به Provider OOB را به‌صورت اضطراری ریستارت کنید؟", "ریستارت اضطراری OOB");
+  if (!ok) return;
+  const msg = document.getElementById("provider-msg");
+  try {
+    const res = await api("/api/v1/provider/reboot", { method: "POST" });
+    if (msg) msg.textContent = res.message || "درخواست Reboot ارسال شد.";
+  } catch (e) {
+    if (msg) msg.textContent = "خطا: " + e.message;
+  }
+});
+document.querySelector('[data-tab="settings"]')?.addEventListener("click", () => {
+  loadSSLStatus();
+  loadProviderForm();
+  loadNotificationsForm();
+});
+
 refreshAll();
 loadNotificationsForm();
+loadSSLStatus();
+loadProviderForm();
 connectWS();

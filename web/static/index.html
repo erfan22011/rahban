@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <title>Rahban (راهبان) | پلتفرم هوشمند مدیریت زیرساخت و خودترمیمی</title>
-  <link rel="stylesheet" href="styles.css?v=20261231v57" />
+  <link rel="stylesheet" href="styles.css?v=20261231v58" />
 </head>
 <body>
   <div id="login-overlay" class="login-overlay hidden">
@@ -799,9 +799,14 @@
                   <option value="generic">Generic HTTPS Endpoint</option>
                 </select>
                 <input name="server_ref" placeholder="شناسه سرور در پنل Provider" />
-                <input name="api_token" type="password" placeholder="Provider API Token" />
+                <input name="api_token" type="password" autocomplete="new-password" placeholder="Provider API Token (خالی = بدون تغییر)" />
+                <p class="muted" id="provider-token-hint" style="margin:0;font-size:11.5px;"></p>
                 <input name="endpoint" type="url" placeholder="https://... (فقط برای Generic)" />
-                <button class="btn btn-primary" type="submit">ذخیره تنظیمات Provider</button>
+                <div class="form-row" style="gap:8px;flex-wrap:wrap;margin:0;">
+                  <button class="btn btn-primary" type="submit">ذخیره تنظیمات Provider</button>
+                  <button class="btn btn-danger" type="button" id="btn-provider-reboot">ریستارت اضطراری (OOB)</button>
+                </div>
+                <p class="muted" id="provider-msg" style="margin:0;font-size:11.5px;"></p>
               </form>
             </div>
             <div class="card">
@@ -815,7 +820,8 @@
                 <input name="ip" placeholder="آدرس IP سرور" required />
                 <input name="ssh_port" type="number" value="22" placeholder="پورت SSH" />
                 <input name="username" value="root" placeholder="نام کاربری SSH" />
-                <input name="auth_secret" type="password" placeholder="رمز / Secret اختیاری (رمزنگاری AES-256-GCM)" />
+                <input name="auth_secret" type="password" autocomplete="new-password" placeholder="رمز / Secret اختیاری (ذخیره رمزنگاری‌شده)" />
+                <input name="core_url" dir="ltr" placeholder="آدرس Core mTLS اختیاری (پیش‌فرض: https://<host>:9443)" />
                 <label class="checkbox-row"><input type="checkbox" name="dry_run" checked /> حالت Dry-Run (بدون اتصال واقعی SSH)</label>
                 <button class="btn btn-primary" type="submit">شروع نصب و پیکربندی خودکار</button>
                 <div class="muted" id="provision-result"></div>
@@ -1020,6 +1026,6 @@
       <div id="rb-select-sheet-list" class="rb-select-sheet-list"></div>
     </div>
   </div>
-  <script src="app.js?v=20261231v57"></script>
+  <script src="app.js?v=20261231v58"></script>
 </body>
 </html>

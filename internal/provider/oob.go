@@ -21,8 +21,14 @@ type Config struct {
 	Provider       string `json:"provider"` // hetzner | vultr | generic
 	ServerRef      string `json:"server_ref"`
 	MaskedToken    string `json:"masked_token"`
-	TokenEncrypted string `json:"-"`
+	TokenEncrypted string `json:"token_encrypted,omitempty"`
 	Endpoint       string `json:"endpoint,omitempty"`
+}
+
+// Sanitized returns a copy safe for HTTP API responses (never leaks encrypted token blobs).
+func (c Config) Sanitized() Config {
+	c.TokenEncrypted = ""
+	return c
 }
 
 // Manager performs explicit provider-level reboot ONLY when enabled and configured.

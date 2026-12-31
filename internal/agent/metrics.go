@@ -180,6 +180,23 @@ func readRAMUsage() float64 {
 	return (used / float64(totalKB)) * 100.0
 }
 
+func isVirtualNetIface(iface string) bool {
+	if iface == "lo" || iface == "" {
+		return true
+	}
+	for _, pfx := range []string{
+		"gre", "gretap", "erspan", "ip6gre", "ip6tnl", "ipip", "sit",
+		"tun", "tap", "wg", "vxlan",
+		"docker", "veth", "br-", "virbr", "flannel", "cni", "kube",
+		"cali", "tailscale", "zt", "warp", "CloudflareWARP",
+	} {
+		if strings.HasPrefix(iface, pfx) {
+			return true
+		}
+	}
+	return false
+}
+
 func readNetThroughputMbps() (rxMbps, txMbps float64) {
 	f, err := os.Open("/proc/net/dev")
 	if err != nil {
@@ -200,7 +217,7 @@ func readNetThroughputMbps() (rxMbps, txMbps float64) {
 			continue
 		}
 		iface := strings.TrimSpace(line[:colon])
-		if iface == "lo" {
+		if isVirtualNetIface(iface) {
 			continue
 		}
 		fields := strings.Fields(line[colon+1:])
