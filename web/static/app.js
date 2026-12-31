@@ -3052,6 +3052,13 @@ async function connectWS() {
   if (!tok || _wsConnecting) return;
   _wsConnecting = true;
   const dot = document.getElementById("ws-status");
+  const mDot = document.getElementById("mobile-live-dot");
+  const setLiveDot = (ok) => {
+    if (!mDot) return;
+    mDot.style.background = ok ? "#10b981" : "#f59e0b";
+    mDot.style.boxShadow = ok ? "0 0 0 4px rgba(16, 185, 129, 0.2)" : "0 0 0 4px rgba(245, 158, 11, 0.22)";
+    mDot.title = ok ? "Live" : "Disconnected";
+  };
   try {
     const tRes = await api("/api/v1/ws-ticket", { method: "POST" });
     const ticket = tRes && tRes.ticket ? String(tRes.ticket) : "";
@@ -3065,6 +3072,7 @@ async function connectWS() {
         dot.textContent = dict.wsConnected;
         dot.style.color = "#22c55e";
       }
+      setLiveDot(true);
     };
     ws.onmessage = () => refreshAll();
     ws.onclose = () => {
@@ -3074,6 +3082,7 @@ async function connectWS() {
         dot.textContent = dict.wsDisconnected;
         dot.style.color = "#f59e0b";
       }
+      setLiveDot(false);
       setTimeout(connectWS, 3000);
     };
     ws.onerror = () => {
@@ -3086,6 +3095,7 @@ async function connectWS() {
       dot.textContent = dict.wsDisconnected;
       dot.style.color = "#f59e0b";
     }
+    setLiveDot(false);
     setTimeout(connectWS, 4000);
   }
 }
@@ -3471,8 +3481,129 @@ document.getElementById("agent-commands-modal")?.addEventListener("click", (ev) 
   if (ev.target && ev.target.id === "agent-commands-modal") closeCommandsModal();
 });
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape") { closeTunnelWizardModal(); closeCommandsModal(); closeTunnelEditModal(); closeRecordsModal(); }
+  if (ev.key !== "Escape") return;
+  const selSheet = document.getElementById("rb-select-sheet");
+  if (selSheet && !selSheet.classList.contains("hidden")) {
+    closeSelectSheet();
+    return;
+  }
+  const dlgModal = document.getElementById("rb-dialog-modal");
+  if (dlgModal && !dlgModal.classList.contains("hidden")) {
+    return;
+  }
+  if (document.body.classList.contains("mobile-drawer-open")) {
+    closeMobileDrawer();
+    return;
+  }
+  closeTunnelWizardModal(); closeCommandsModal(); closeTunnelEditModal(); closeRecordsModal();
 });
+
+// === Mobile Slide-Out Drawer (<=900px only; desktop untouched) ===
+function openMobileDrawer() {
+  document.body.classList.add("mobile-drawer-open");
+}
+function closeMobileDrawer() {
+  document.body.classList.remove("mobile-drawer-open");
+}
+document.getElementById("btn-mobile-menu")?.addEventListener("click", () => {
+  document.body.classList.toggle("mobile-drawer-open");
+});
+document.getElementById("btn-mobile-close")?.addEventListener("click", closeMobileDrawer);
+document.getElementById("mobile-nav-backdrop")?.addEventListener("click", closeMobileDrawer);
+document.getElementById("nav")?.addEventListener("click", (ev) => {
+  if (ev.target && ev.target.closest("button") && window.matchMedia("(max-width: 900px)").matches) {
+    closeMobileDrawer();
+  }
+});
+
+// === Custom Glassmorphic Mobile Select Bottom Sheet (replaces native OS picker on <=900px) ===
+let _activeSelectEl = null;
+const _mobileMQ = window.matchMedia("(max-width: 900px)");
+function getSelectSheetLabel(sel) {
+  if (sel.id) {
+    const lbl = document.querySelector(`label[for="${CSS.escape(sel.id)}"]`);
+    if (lbl && lbl.textContent.trim()) return lbl.textContent.trim();
+  }
+  const grpLbl = sel.closest(".field-group")?.querySelector("label");
+  if (grpLbl && grpLbl.textContent.trim()) return grpLbl.textContent.trim();
+  const prev = sel.previousElementSibling;
+  if (prev && prev.tagName === "LABEL" && prev.textContent.trim()) return prev.textContent.trim();
+  const aria = sel.getAttribute("aria-label") || sel.getAttribute("title");
+  if (aria && aria.trim()) return aria.trim();
+  return (typeof currentLang !== "undefined" && currentLang === "en") ? "Select option" : "انتخاب گزینه";
+}
+function closeSelectSheet() {
+  const sheet = document.getElementById("rb-select-sheet");
+  if (sheet) sheet.classList.add("hidden");
+  _activeSelectEl = null;
+}
+function openSelectSheet(sel) {
+  if (!sel || sel.disabled || sel.multiple || sel.size > 1) return;
+  const opts = Array.from(sel.options || []).filter((o) => !o.hidden);
+  if (!opts.length) return;
+  const sheet = document.getElementById("rb-select-sheet");
+  const titleEl = document.getElementById("rb-select-sheet-title");
+  const listEl = document.getElementById("rb-select-sheet-list");
+  if (!sheet || !listEl) return;
+  _activeSelectEl = sel;
+  if (titleEl) titleEl.textContent = getSelectSheetLabel(sel);
+  listEl.innerHTML = "";
+  let activeBtn = null;
+  for (const opt of opts) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const isActive = opt.value === sel.value && opt.selected;
+    btn.className = "rb-select-option" + (isActive ? " active" : "");
+    btn.disabled = !!opt.disabled;
+    const labelSpan = document.createElement("span");
+    labelSpan.textContent = opt.textContent || opt.label || opt.value;
+    labelSpan.style.minWidth = "0";
+    labelSpan.style.overflowWrap = "anywhere";
+    btn.appendChild(labelSpan);
+    if (isActive) {
+      const check = document.createElement("span");
+      check.className = "rb-sel-check";
+      check.textContent = "✓";
+      btn.appendChild(check);
+      activeBtn = btn;
+    }
+    btn.addEventListener("click", () => {
+      if (opt.disabled) return;
+      const target = _activeSelectEl;
+      closeSelectSheet();
+      if (target && target.value !== opt.value) {
+        target.value = opt.value;
+        target.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+    listEl.appendChild(btn);
+  }
+  sheet.classList.remove("hidden");
+  if (activeBtn) {
+    requestAnimationFrame(() => {
+      try { activeBtn.scrollIntoView({ block: "nearest" }); } catch {}
+    });
+  }
+}
+document.getElementById("rb-select-sheet-close")?.addEventListener("click", closeSelectSheet);
+document.getElementById("rb-select-sheet")?.addEventListener("click", (ev) => {
+  if (ev.target && ev.target.id === "rb-select-sheet") closeSelectSheet();
+});
+document.addEventListener("mousedown", (ev) => {
+  if (!_mobileMQ.matches) return;
+  const sel = ev.target && ev.target.closest ? ev.target.closest("select") : null;
+  if (!sel || sel.disabled || sel.multiple || sel.size > 1) return;
+  ev.preventDefault();
+}, true);
+document.addEventListener("click", (ev) => {
+  if (!_mobileMQ.matches) return;
+  const sel = ev.target && ev.target.closest ? ev.target.closest("select") : null;
+  if (!sel || sel.disabled || sel.multiple || sel.size > 1) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  sel.blur();
+  openSelectSheet(sel);
+}, true);
 document.getElementById("btn-probe-matrix")?.addEventListener("click", runProbeMatrix);
 document.getElementById("btn-discover-tunnels")?.addEventListener("click", discoverExistingTunnels);
 document.getElementById("btn-cluster-sync-all")?.addEventListener("click", clusterSyncAll);

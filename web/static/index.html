@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <title>Rahban (راهبان) | پلتفرم هوشمند مدیریت زیرساخت و خودترمیمی</title>
-  <link rel="stylesheet" href="styles.css?v=20261231v54" />
+  <link rel="stylesheet" href="styles.css?v=20261231v55" />
 </head>
 <body>
   <div id="login-overlay" class="login-overlay hidden">
@@ -45,13 +45,25 @@
     </form>
   </div>
   <div class="layout">
+    <div id="mobile-nav-backdrop" class="mobile-nav-backdrop"></div>
+    <header id="mobile-topbar" class="mobile-topbar">
+      <button type="button" id="btn-mobile-menu" class="mobile-menu-btn" aria-label="منو">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="mobile-brand">
+        <div class="brand-logo" style="width:30px;height:30px;font-size:14px;">R</div>
+        <span class="mobile-brand-title">Rahban</span>
+      </div>
+      <span id="mobile-live-dot" class="mobile-live-dot" title="Live"></span>
+    </header>
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-logo">R</div>
-        <div>
+        <div style="min-width:0;flex:1;">
           <h1>Rahban</h1>
           <span class="subtitle">راهبان — زیرساخت هوشمند و خودترمیم</span>
         </div>
+        <button type="button" id="btn-mobile-close" class="mobile-drawer-close" aria-label="بستن منو">×</button>
       </div>
       <nav id="nav">
         <button data-tab="overview" class="active"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg><span class="nav-label">نمای کلی</span></button>
@@ -999,6 +1011,15 @@
       </div>
     </div>
   </div>
-  <script src="app.js?v=20261231v54"></script>
+  <div id="rb-select-sheet" class="rb-select-sheet hidden" role="dialog" aria-modal="true">
+    <div class="rb-select-sheet-panel">
+      <div class="rb-select-sheet-head">
+        <span id="rb-select-sheet-title">انتخاب گزینه</span>
+        <button type="button" class="btn btn-sm" id="rb-select-sheet-close">×</button>
+      </div>
+      <div id="rb-select-sheet-list" class="rb-select-sheet-list"></div>
+    </div>
+  </div>
+  <script src="app.js?v=20261231v55"></script>
 </body>
 </html>
