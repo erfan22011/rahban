@@ -100,6 +100,64 @@ func (c *Client) VerifyToken(ctx context.Context, acc *models.CloudflareAccount)
 	return nil
 }
 
+// RemoteRecord represents a live DNS record returned by Cloudflare API v4.
+type RemoteRecord struct {
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	Name    string `json:"name"`
+	Content string `json:"content"`
+	TTL     int    `json:"ttl"`
+	Proxied bool   `json:"proxied"`
+}
+
+// ListRecords fetches live DNS records (A/AAAA/CNAME) for the configured Cloudflare zone.
+func (c *Client) ListRecords(ctx context.Context, acc *models.CloudflareAccount) ([]RemoteRecord, error) {
+	if acc == nil {
+		return nil, errors.New("account is required")
+	}
+	if acc.DryRun {
+		return []RemoteRecord{}, nil
+	}
+	if strings.TrimSpace(acc.ZoneID) == "" {
+		return nil, errors.New("cloudflare zone_id is required")
+	}
+	token, err := c.encryptor.DecryptString(acc.TokenEncrypted)
+	if err != nil {
+		return nil, fmt.Errorf("decrypt token: %w", err)
+	}
+	apiURL := fmt.Sprintf("%s/zones/%s/dns_records?per_page=100", c.baseURL, url.PathEscape(acc.ZoneID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var cf cfResponse
+	if err := json.NewDecoder(resp.Body).Decode(&cf); err != nil {
+		return nil, err
+	}
+	if !cf.Success || resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("cloudflare list records failed: %s", formatErrors(cf.Errors))
+	}
+	var all []RemoteRecord
+	if err := json.Unmarshal(cf.Result, &all); err != nil {
+		return nil, err
+	}
+	out := make([]RemoteRecord, 0, len(all))
+	for _, r := range all {
+		t := strings.ToUpper(strings.TrimSpace(r.Type))
+		if t == "A" || t == "AAAA" || t == "CNAME" {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
 // UpdateDNSRecord updates a Cloudflare subdomain record (A/AAAA/CNAME).
 // When account.DryRun is true, no external call is made and Simulated=true is explicitly returned.
 func (c *Client) UpdateDNSRecord(ctx context.Context, acc *models.CloudflareAccount, rec *models.DNSRecord, newContent string, proxied bool, reason string) (SwitchResult, error) {

@@ -89,6 +89,98 @@ func (c *Client) VerifyToken(ctx context.Context, acc *models.CloudflareAccount)
 	return nil
 }
 
+// RemoteRecord represents a live DNS record returned by ArvanCloud CDN DNS API v4.
+type RemoteRecord struct {
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	Name    string `json:"name"`
+	Content string `json:"content"`
+	TTL     int    `json:"ttl"`
+	Proxied bool   `json:"proxied"`
+}
+
+// ListRecords fetches live DNS records (A/AAAA/CNAME) for the configured ArvanCloud domain.
+func (c *Client) ListRecords(ctx context.Context, acc *models.CloudflareAccount) ([]RemoteRecord, error) {
+	if acc == nil {
+		return nil, errors.New("account is required")
+	}
+	if acc.DryRun {
+		return []RemoteRecord{}, nil
+	}
+	domain := strings.TrimSpace(acc.Domain)
+	if domain == "" {
+		return nil, errors.New("arvancloud domain is required")
+	}
+	token, err := c.encryptor.DecryptString(acc.TokenEncrypted)
+	if err != nil {
+		return nil, fmt.Errorf("decrypt arvancloud token: %w", err)
+	}
+	apiURL := fmt.Sprintf("%s/domains/%s/dns-records?per_page=100", c.baseURL, url.PathEscape(domain))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Apikey "+token)
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("arvancloud list records failed: HTTP %d", resp.StatusCode)
+	}
+	var raw struct {
+		Data []struct {
+			ID    string            `json:"id"`
+			Name  string            `json:"name"`
+			Type  string            `json:"type"`
+			TTL   int               `json:"ttl"`
+			Cloud bool              `json:"cloud"`
+			Value []json.RawMessage `json:"value"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return nil, err
+	}
+	out := make([]RemoteRecord, 0, len(raw.Data))
+	for _, r := range raw.Data {
+		t := strings.ToUpper(strings.TrimSpace(r.Type))
+		if t != "A" && t != "AAAA" && t != "CNAME" {
+			continue
+		}
+		content := ""
+		if len(r.Value) > 0 {
+			var v struct {
+				IP   string `json:"ip"`
+				Host string `json:"host"`
+			}
+			if json.Unmarshal(r.Value[0], &v) == nil {
+				if v.IP != "" {
+					content = v.IP
+				} else {
+					content = v.Host
+				}
+			}
+		}
+		fqdn := r.Name
+		if fqdn == "@" || fqdn == "" {
+			fqdn = domain
+		} else if !strings.HasSuffix(fqdn, "."+domain) && fqdn != domain {
+			fqdn = fqdn + "." + domain
+		}
+		out = append(out, RemoteRecord{
+			ID:      r.ID,
+			Type:    t,
+			Name:    fqdn,
+			Content: content,
+			TTL:     r.TTL,
+			Proxied: r.Cloud,
+		})
+	}
+	return out, nil
+}
+
 // UpdateDNSRecord updates an ArvanCloud DNS record (A/AAAA/CNAME).
 // When account.DryRun is true, no external request is made and Simulated=true is returned honestly.
 func (c *Client) UpdateDNSRecord(ctx context.Context, acc *models.CloudflareAccount, rec *models.DNSRecord, newContent string, proxied bool, reason string) (SwitchResult, error) {

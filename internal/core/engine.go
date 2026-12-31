@@ -557,10 +557,24 @@ func (e *Engine) handleFailover(ctx context.Context, dec failover.Decision, fail
 				})
 			}
 
-			res, err := e.UpdateDNSRecordAny(ctx, acc, rec, chosenTarget.IP, rec.Proxied, "auto-failover from "+failed.Name)
+			// Prefer explicit FallbackIPs (up to 5 IPs configured per subdomain) when present.
+			targetIP := chosenTarget.IP
+			if len(rec.FallbackIPs) > 0 {
+				for _, fip := range rec.FallbackIPs {
+					fip = strings.TrimSpace(fip)
+					if fip != "" && fip != rec.Content {
+						targetIP = fip
+						break
+					}
+				}
+			}
+			if rec.PrimaryIP == "" {
+				rec.PrimaryIP = rec.Content
+			}
+			res, err := e.UpdateDNSRecordAny(ctx, acc, rec, targetIP, rec.Proxied, "auto-failover from "+failed.Name)
 			if err != nil {
 				// Encrypted mTLS DNS Relay fallback when direct access to Cloudflare/ArvanCloud fails.
-				if relayID, rerr := e.QueueEncryptedDNSRelay(acc, rec, chosenTarget.IP, rec.Proxied); rerr == nil {
+				if relayID, rerr := e.QueueEncryptedDNSRelay(acc, rec, targetIP, rec.Proxied); rerr == nil {
 					e.RecordEvent(models.Event{
 						Type:     "dns_relay_queued",
 						Severity: "warning",
@@ -630,7 +644,11 @@ func (e *Engine) handleAutoFailback(ctx context.Context, recovered *models.Serve
 			continue
 		}
 		prevActiveID := rec.ActiveServerID
-		res, err := e.UpdateDNSRecordAny(ctx, acc, rec, recovered.IP, rec.Proxied, "auto-failback to healthy primary "+recovered.Name)
+		restoreIP := strings.TrimSpace(rec.PrimaryIP)
+		if restoreIP == "" {
+			restoreIP = recovered.IP
+		}
+		res, err := e.UpdateDNSRecordAny(ctx, acc, rec, restoreIP, rec.Proxied, "auto-failback to healthy primary "+recovered.Name)
 		if err != nil {
 			continue
 		}

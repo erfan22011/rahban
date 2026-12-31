@@ -151,8 +151,10 @@ func (s *Server) registerRoutes(staticDir string) {
 	s.mux.HandleFunc("GET /api/v1/cloudflare/accounts", s.authed(security.RoleViewer, s.handleListCFAccounts))
 	s.mux.HandleFunc("POST /api/v1/cloudflare/accounts", s.authed(security.RoleAdmin, s.handleAddCFAccount))
 	s.mux.HandleFunc("DELETE /api/v1/cloudflare/accounts/{id}", s.authed(security.RoleAdmin, s.handleDeleteCFAccount))
+	s.mux.HandleFunc("GET /api/v1/cloudflare/accounts/{id}/records", s.authed(security.RoleViewer, s.handleListRemoteDNSRecords))
 	s.mux.HandleFunc("GET /api/v1/cloudflare/records", s.authed(security.RoleViewer, s.handleListDNSRecords))
 	s.mux.HandleFunc("POST /api/v1/cloudflare/records", s.authed(security.RoleAdmin, s.handleAddDNSRecord))
+	s.mux.HandleFunc("PUT /api/v1/cloudflare/records/{id}", s.authed(security.RoleAdmin, s.handleUpdateDNSRecord))
 	s.mux.HandleFunc("DELETE /api/v1/cloudflare/records/{id}", s.authed(security.RoleAdmin, s.handleDeleteDNSRecord))
 	s.mux.HandleFunc("POST /api/v1/cloudflare/records/{id}/switch", s.authed(security.RoleOperator, s.handleSwitchDNSRecord))
 	s.mux.HandleFunc("POST /api/v1/cloudflare/records/{id}/rollback", s.authed(security.RoleOperator, s.handleRollbackDNSRecord))
@@ -2618,6 +2620,61 @@ func (s *Server) handleDeleteDNSRecord(w http.ResponseWriter, r *http.Request, p
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+func sanitizeFallbackIPs(in []string) ([]string, error) {
+	seen := make(map[string]bool)
+	out := make([]string, 0, 5)
+	for _, raw := range in {
+		ipStr := strings.TrimSpace(raw)
+		if ipStr == "" {
+			continue
+		}
+		if ip := net.ParseIP(ipStr); ip == nil {
+			return nil, fmt.Errorf("invalid fallback IP: %s", ipStr)
+		}
+		if seen[ipStr] {
+			continue
+		}
+		seen[ipStr] = true
+		out = append(out, ipStr)
+		if len(out) >= 5 {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (s *Server) handleListRemoteDNSRecords(w http.ResponseWriter, r *http.Request, _ security.Principal) {
+	id := r.PathValue("id")
+	acc, ok := s.engine.Store.GetCloudflareAccount(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "dns account not found"})
+		return
+	}
+	if acc.DryRun {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"dry_run": true,
+			"records": []any{},
+			"message": "حساب در حالت آزمایشی (Dry-Run) است؛ برای خواندن رکوردهای واقعی دامنه، Dry-Run را خاموش کنید.",
+		})
+		return
+	}
+	if strings.EqualFold(acc.Provider, "arvancloud") {
+		list, err := s.engine.Arvan.ListRecords(r.Context(), acc)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"dry_run": false, "provider": "arvancloud", "records": list})
+		return
+	}
+	list, err := s.engine.CF.ListRecords(r.Context(), acc)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"dry_run": false, "provider": "cloudflare", "records": list})
+}
+
 func (s *Server) handleListDNSRecords(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
 	writeJSON(w, http.StatusOK, s.engine.Store.ListDNSRecords())
 }
@@ -2632,6 +2689,15 @@ func (s *Server) handleAddDNSRecord(w http.ResponseWriter, r *http.Request, p se
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "account_id, name, and content are required"})
 		return
 	}
+	fbIPs, err := sanitizeFallbackIPs(rec.FallbackIPs)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	rec.FallbackIPs = fbIPs
+	if rec.PrimaryIP == "" {
+		rec.PrimaryIP = rec.Content
+	}
 	if rec.Type == "" {
 		rec.Type = "A"
 	}
@@ -2645,6 +2711,57 @@ func (s *Server) handleAddDNSRecord(w http.ResponseWriter, r *http.Request, p se
 	_ = s.engine.Store.UpsertDNSRecord(&rec)
 	s.engine.RecordAudit(p.Name, string(p.Role), "cloudflare_record_add", rec.ID, "ok", rec.Name, r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, rec)
+}
+
+func (s *Server) handleUpdateDNSRecord(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	id := r.PathValue("id")
+	existing, ok := s.engine.Store.GetDNSRecord(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "dns record not found"})
+		return
+	}
+	var in struct {
+		PrimaryIP       string   `json:"primary_ip"`
+		PrimaryServerID string   `json:"primary_server_id"`
+		FallbackOrder   []string `json:"fallback_order"`
+		FallbackIPs     []string `json:"fallback_ips"`
+		Proxied         *bool    `json:"proxied"`
+		AutoFailover    *bool    `json:"auto_failover"`
+		AutoFailback    *bool    `json:"auto_failback"`
+		Weight          int      `json:"weight"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	fbIPs, err := sanitizeFallbackIPs(in.FallbackIPs)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	existing.FallbackIPs = fbIPs
+	if strings.TrimSpace(in.PrimaryIP) != "" {
+		existing.PrimaryIP = strings.TrimSpace(in.PrimaryIP)
+	}
+	existing.PrimaryServerID = in.PrimaryServerID
+	if in.FallbackOrder != nil {
+		existing.FallbackOrder = in.FallbackOrder
+	}
+	if in.Proxied != nil {
+		existing.Proxied = *in.Proxied
+	}
+	if in.AutoFailover != nil {
+		existing.AutoFailover = *in.AutoFailover
+	}
+	if in.AutoFailback != nil {
+		existing.AutoFailback = *in.AutoFailback
+	}
+	if in.Weight > 0 {
+		existing.Weight = in.Weight
+	}
+	_ = s.engine.Store.UpsertDNSRecord(existing)
+	s.engine.RecordAudit(p.Name, string(p.Role), "dns_record_update", existing.ID, "ok", existing.Name, r.RemoteAddr)
+	writeJSON(w, http.StatusOK, existing)
 }
 
 func (s *Server) handleSwitchDNSRecord(w http.ResponseWriter, r *http.Request, p security.Principal) {

@@ -277,10 +277,10 @@ function applyThemeAndLang() {
   setText("#ta-lbl-anom-text", "جمع ترافیک 3X-UI", "Total 3X-UI Traffic");
   setText("#ta-submit-btn", "ثبت و محاسبه", "Record & Audit");
   const cfHeads = document.querySelectorAll("#tab-cloudflare h3");
-  if (cfHeads[0]) cfHeads[0].textContent = en ? "DNS Accounts (Cloudflare & ArvanCloud)" : "حساب‌های DNS (Cloudflare & ArvanCloud)";
-  if (cfHeads[1]) cfHeads[1].textContent = en ? "Subdomain Records & Auto-Failover" : "رکوردهای ساب‌دامنه و تعویض خودکار";
-  setText("#cf-account-form button[type='submit']", "افزودن حساب DNS", "Add DNS Account");
-  setText("#cf-record-form button[type='submit']", "ثبت رکورد DNS", "Save DNS Record");
+  if (cfHeads[0]) cfHeads[0].textContent = en ? "1. Connect DNS Account (Cloudflare & ArvanCloud)" : "۱. اتصال به حساب DNS (Cloudflare & ArvanCloud)";
+  if (cfHeads[1]) cfHeads[1].textContent = en ? "2. Domain Records & Auto IP Failover (up to 5 IPs)" : "۲. رکوردهای دامنه و جایگزینی خودکار IP (تا ۵ IP جایگزین)";
+  setText("#cf-account-form button[type='submit']", "اتصال و ذخیره حساب DNS", "Connect & Save DNS Account");
+  setText("#cf-record-form button[type='submit']", "ثبت تنظیمات Failover رکورد", "Save Record Failover Settings");
   const tzBtn = document.getElementById("btn-tz-toggle");
   if (tzBtn) tzBtn.textContent = currentTZ === "Asia/Tehran" ? (en ? "Tehran (IRST)" : "تهران (IRST)") : "UTC";
   const calBtn = document.getElementById("btn-cal-toggle");
@@ -1718,36 +1718,126 @@ function renderTopology(topo) {
   }
 }
 
+let lastCFRemoteRecords = [];
+
+function addCFFallbackIPRow(val = "") {
+  const box = document.getElementById("cf-fallback-ips-list");
+  if (!box) return;
+  const existing = box.querySelectorAll(".cf-fb-ip-row").length;
+  if (existing >= 5) {
+    rbAlert(currentLang === "en" ? "Maximum 5 fallback IPs per subdomain." : "حداکثر ۵ IP جایگزین برای هر ساب‌دامنه مجاز است.");
+    return;
+  }
+  const row = document.createElement("div");
+  row.className = "cf-fb-ip-row";
+  row.style.cssText = "display:flex;gap:6px;align-items:center;";
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.className = "cf-fb-ip-input";
+  inp.dir = "ltr";
+  inp.placeholder = `${existing + 1}. Fallback IP (e.g. 203.0.113.${10 + existing})`;
+  inp.value = val;
+  inp.style.flex = "1";
+  const rm = document.createElement("button");
+  rm.type = "button";
+  rm.className = "btn btn-sm btn-danger";
+  rm.textContent = "×";
+  rm.style.padding = "4px 10px";
+  rm.addEventListener("click", () => row.remove());
+  row.appendChild(inp);
+  row.appendChild(rm);
+  box.appendChild(row);
+}
+
+function getCFFallbackIPs() {
+  const box = document.getElementById("cf-fallback-ips-list");
+  if (!box) return [];
+  const out = [];
+  for (const inp of box.querySelectorAll(".cf-fb-ip-input")) {
+    const v = String(inp.value || "").trim();
+    if (v) out.push(v);
+  }
+  return out.slice(0, 5);
+}
+
+async function fetchRemoteDNSRecords() {
+  const picker = document.getElementById("cf-rec-account-picker");
+  const statusEl = document.getElementById("cf-remote-status");
+  const box = document.getElementById("cf-remote-records");
+  const accID = picker?.value || document.getElementById("cf-rec-account")?.value || "";
+  if (!accID) return;
+  if (statusEl) statusEl.textContent = currentLang === "en" ? "Fetching records..." : "در حال دریافت رکوردهای دامنه...";
+  try {
+    const res = await api(`/api/v1/cloudflare/accounts/${encodeURIComponent(accID)}/records`);
+    if (res.dry_run) {
+      if (statusEl) statusEl.textContent = res.message || "Dry-Run active";
+      if (box) box.innerHTML = "";
+      return;
+    }
+    lastCFRemoteRecords = Array.isArray(res.records) ? res.records : [];
+    if (statusEl) {
+      statusEl.textContent = currentLang === "en"
+        ? `Loaded ${lastCFRemoteRecords.length} record(s) — click one to configure failover.`
+        : `${lastCFRemoteRecords.length} رکورد از دامنه دریافت شد — روی هر رکورد کلیک کنید تا برای Failover انتخاب شود.`;
+    }
+    if (!box) return;
+    if (lastCFRemoteRecords.length === 0) {
+      box.innerHTML = `<div class="muted" style="font-size:12px;">${currentLang === "en" ? "No A/AAAA/CNAME records found." : "رکورد A/AAAA/CNAME روی این دامنه پیدا نشد."}</div>`;
+      return;
+    }
+    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th style="text-align:right;">ساب‌دامنه</th><th style="text-align:center;">نوع</th><th style="text-align:center;">IP / هدف فعلی</th><th style="text-align:center;">پروکسی</th><th style="text-align:center;">انتخاب</th></tr></thead><tbody>` +
+      lastCFRemoteRecords.map((r, idx) => `<tr>
+        <td style="text-align:right;" dir="ltr"><strong>${esc(r.name)}</strong></td>
+        <td style="text-align:center;" dir="ltr">${esc(r.type)}</td>
+        <td style="text-align:center;" dir="ltr"><code>${esc(r.content)}</code></td>
+        <td style="text-align:center;">${r.proxied ? "ON" : "OFF"}</td>
+        <td style="text-align:center;"><button type="button" class="btn btn-sm btn-primary cf-pick-remote" data-idx="${idx}">${currentLang === "en" ? "Select" : "انتخاب"}</button></td>
+      </tr>`).join("") + `</tbody></table></div>`;
+  } catch (e) {
+    if (statusEl) statusEl.textContent = "خطا: " + e.message;
+  }
+}
+
 function renderCloudflare(accs, recs) {
   const cfAccBox = document.getElementById("cf-accounts");
   const accSel = document.getElementById("cf-rec-account");
+  const picker = document.getElementById("cf-rec-account-picker");
   const priSel = document.getElementById("cf-rec-primary");
-  const fbSel = document.getElementById("cf-rec-fallback");
+  const lockedMsg = document.getElementById("cf-locked-msg");
+  const workspace = document.getElementById("cf-records-workspace");
+
+  if (lockedMsg) lockedMsg.style.display = accs.length ? "none" : "";
+  if (workspace) workspace.style.display = accs.length ? "" : "none";
+
   if (priSel) {
     const prevPri = priSel.value;
-    priSel.innerHTML = `<option value="">${currentLang === "en" ? "Select primary..." : "انتخاب سرور اصلی..."}</option>` +
+    priSel.innerHTML = `<option value="">${currentLang === "en" ? "Select primary server..." : "انتخاب سرور اصلی (اختیاری)..."}</option>` +
       lastServersCache.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.ip)})</option>`).join("");
     if (prevPri) priSel.value = prevPri;
   }
-  if (fbSel) {
-    const prevFb = fbSel.value;
-    fbSel.innerHTML = `<option value="">${currentLang === "en" ? "Auto (best healthy)" : "خودکار (بهترین سالم)"}</option>` +
-      lastServersCache.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.ip)})</option>`).join("");
-    if (prevFb) fbSel.value = prevFb;
-  }
+  const accOpts = accs.length
+    ? accs.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.domain)})</option>`).join("")
+    : `<option value="">${currentLang === "en" ? "Add an account first" : "ابتدا حساب اضافه کنید"}</option>`;
   if (accSel) {
     const prevAcc = accSel.value;
-    accSel.innerHTML = accs.length
-      ? accs.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.domain)})</option>`).join("")
-      : `<option value="">${currentLang === "en" ? "Add an account first" : "ابتدا حساب اضافه کنید"}</option>`;
-    if (prevAcc) accSel.value = prevAcc;
+    accSel.innerHTML = accOpts;
+    if (prevAcc && [...accSel.options].some((o) => o.value === prevAcc)) accSel.value = prevAcc;
   }
+  if (picker) {
+    const prevPick = picker.value;
+    picker.innerHTML = accOpts;
+    if (prevPick && [...picker.options].some((o) => o.value === prevPick)) picker.value = prevPick;
+  }
+  const fbBox = document.getElementById("cf-fallback-ips-list");
+  if (fbBox && fbBox.children.length === 0 && accs.length > 0) {
+    addCFFallbackIPRow("");
+  }
+
   if (!accs.length) {
     cfAccBox.innerHTML = `
-      <div class="empty-state">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+      <div class="empty-state" style="padding:14px;">
         <strong>${currentLang === "en" ? "No DNS account connected" : "هنوز حساب DNS متصل نشده است"}</strong>
-        <span class="muted">${currentLang === "en" ? "Add a Cloudflare or ArvanCloud account below (stored encrypted with AES-256-GCM)." : "از فرم پایین یک حساب Cloudflare یا ArvanCloud اضافه کنید (ذخیره رمزنگاری‌شده AES-256-GCM)."}</span>
+        <span class="muted">${currentLang === "en" ? "Click the token link below, copy your API token, and connect Cloudflare or ArvanCloud." : "روی لینک ساخت API کلیک کنید، توکن را کپی کنید و حساب Cloudflare یا ArvanCloud را متصل نمایید."}</span>
       </div>`;
   } else {
     cfAccBox.innerHTML = accs.map((a) => {
@@ -1765,22 +1855,28 @@ function renderCloudflare(accs, recs) {
   const recBox = document.getElementById("cf-records");
   if (!recs.length) {
     recBox.innerHTML = `
-      <div class="empty-state">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-        <strong>${currentLang === "en" ? "No subdomain records configured" : "هنوز رکورد ساب‌دامنه‌ای ثبت نشده است"}</strong>
-        <span class="muted">${currentLang === "en" ? "Register a subdomain below to enable manual switching, rollback, and auto-failover." : "از فرم پایین ساب‌دامنه خود را ثبت کنید تا تعویض دستی، Rollback و Failover خودکار فعال شود."}</span>
+      <div class="empty-state" style="padding:14px;">
+        <strong>${currentLang === "en" ? "No subdomain failover rules saved yet" : "هنوز قانونی برای تعویض IP ساب‌دامنه ثبت نشده است"}</strong>
+        <span class="muted">${currentLang === "en" ? "Load your domain records above or fill the form below with up to 5 fallback IPs." : "رکوردهای دامنه را از بالا بارگذاری کنید یا فرم پایین را با حداکثر ۵ IP جایگزین پر نمایید."}</span>
       </div>`;
   } else {
-    recBox.innerHTML = recs.map((r) => `
+    recBox.innerHTML = recs.map((r) => {
+      const fbs = Array.isArray(r.fallback_ips) && r.fallback_ips.length
+        ? r.fallback_ips.map((ip) => `<code>${esc(ip)}</code>`).join(" , ")
+        : "—";
+      const priIP = r.primary_ip ? `<code>${esc(r.primary_ip)}</code>` : `<code>${esc(r.content)}</code>`;
+      return `
       <div class="cf-rec">
-        <div><strong>${esc(r.name)}</strong> (${esc(r.type)}) → <code>${esc(r.content)}</code> ${r.simulated ? '<span class="pill pill-warn">Dry-Run</span>' : ''} ${r.weight ? `<span class="pill pill-info ltr-num">W:${esc(r.weight)}</span>` : ''}</div>
-        <div class="muted">Previous: ${esc(r.previous_content || "—")} • Proxy: ${r.proxied ? "ON" : "OFF"} • Auto-Failover: ${r.auto_failover ? "ON" : "OFF"}</div>
+        <div><strong>${esc(r.name)}</strong> (${esc(r.type)}) → <code dir="ltr">${esc(r.content)}</code> ${r.simulated ? '<span class="pill pill-warn">Dry-Run</span>' : ''} ${r.weight ? `<span class="pill pill-info ltr-num">W:${esc(r.weight)}</span>` : ''}</div>
+        <div class="muted" style="font-size:12px;">IP اصلی: ${priIP} • جایگزین‌ها: ${fbs}</div>
+        <div class="muted" style="font-size:11px;">Previous: ${esc(r.previous_content || "—")} • Proxy: ${r.proxied ? "ON" : "OFF"} • Failover: ${r.auto_failover ? "ON" : "OFF"} • Failback: ${r.auto_failback ? "ON" : "OFF"}</div>
         <div class="cf-rec-actions">
           <button class="btn btn-sm btn-primary" data-action="switch-dns" data-id="${esc(r.id)}">${currentLang === "en" ? "Switch IP" : "تعویض IP رکورد"}</button>
           <button class="btn btn-sm" data-action="rollback-dns" data-id="${esc(r.id)}">Rollback</button>
           <button class="btn btn-sm btn-danger" data-action="delete-dns-rec" data-id="${esc(r.id)}">${currentLang === "en" ? "Del" : "حذف"}</button>
         </div>
-      </div>`).join("");
+      </div>`;
+    }).join("");
   }
 }
 
@@ -2492,26 +2588,37 @@ async function clusterSyncAll() {
 async function addCFRecord(ev) {
   ev.preventDefault();
   const f = new FormData(ev.target);
-  const fb = String(f.get("fallback_server_id") || "").trim();
   const w = Number(f.get("weight") || 100);
-  await api("/api/v1/cloudflare/records", {
-    method: "POST",
-    body: JSON.stringify({
-      account_id: f.get("account_id"),
-      type: f.get("type"),
-      name: f.get("name"),
-      content: f.get("content"),
-      weight: w > 0 ? w : 100,
-      primary_server_id: String(f.get("primary_server_id") || "").trim(),
-      fallback_order: fb ? [fb] : [],
-      preserve_ports: true,
-      proxied: f.get("proxied") === "on",
-      auto_failover: f.get("auto_failover") === "on",
-      auto_failback: f.get("auto_failback") === "on",
-    }),
-  });
-  ev.target.reset();
-  refreshAll();
+  const content = String(f.get("content") || "").trim();
+  const fallbackIPs = getCFFallbackIPs();
+  try {
+    await api("/api/v1/cloudflare/records", {
+      method: "POST",
+      body: JSON.stringify({
+        account_id: f.get("account_id"),
+        cloudflare_record_id: String(f.get("cloudflare_record_id") || "").trim(),
+        type: f.get("type"),
+        name: f.get("name"),
+        content,
+        primary_ip: content,
+        fallback_ips: fallbackIPs,
+        weight: w > 0 ? w : 100,
+        primary_server_id: String(f.get("primary_server_id") || "").trim(),
+        preserve_ports: true,
+        proxied: f.get("proxied") === "on",
+        auto_failover: f.get("auto_failover") === "on",
+        auto_failback: f.get("auto_failback") === "on",
+      }),
+    });
+    ev.target.reset();
+    const cfid = document.getElementById("cf-rec-cfid");
+    if (cfid) cfid.value = "";
+    const fbBox = document.getElementById("cf-fallback-ips-list");
+    if (fbBox) fbBox.innerHTML = "";
+    refreshAll();
+  } catch (e) {
+    await rbAlert("خطا: " + e.message);
+  }
 }
 async function switchDNS(id) {
   const ip = prompt("آدرس IP جدید برای ساب‌دامنه را وارد کنید:");
@@ -3141,20 +3248,48 @@ function syncDNSProviderUI() {
   const zoneInp = document.getElementById("cf-zone-input");
   const tokLbl = document.getElementById("cf-token-label");
   const tokInp = document.getElementById("cf-token-input");
+  const tokLink = document.getElementById("cf-create-token-link");
   const hint = document.getElementById("cf-provider-hint");
   if (!sel) return;
   const isArvan = sel.value === "arvancloud";
   if (zoneGrp) zoneGrp.classList.toggle("hidden", isArvan);
   if (zoneInp) zoneInp.required = !isArvan;
   if (tokLbl) tokLbl.textContent = isArvan ? "ArvanCloud API Key" : "API Token (محدود به Zone:DNS:Edit)";
-  if (tokInp) tokInp.placeholder = isArvan ? "کلید API آروان به‌صورت رمزنگاری‌شده ذخیره می‌شود" : "توکن کلودفلر به‌صورت رمزنگاری‌شده ذخیره می‌شود";
+  if (tokInp) tokInp.placeholder = isArvan ? "کلید API آروان را اینجا Paste کنید (ذخیره رمزنگاری‌شده)" : "توکن کلودفلر را اینجا Paste کنید (ذخیره رمزنگاری‌شده)";
+  if (tokLink) {
+    if (isArvan) {
+      tokLink.href = "https://panel.arvancloud.ir/profile/iam/machine-users";
+      tokLink.innerHTML = "<span>ورود به ArvanCloud و ساخت خودکار API Key ↗</span>";
+    } else {
+      tokLink.href = "https://dash.cloudflare.com/profile/api-tokens";
+      tokLink.innerHTML = "<span>ورود به Cloudflare و ساخت خودکار Token ↗</span>";
+    }
+  }
   if (hint) {
-    hint.textContent = isArvan
-      ? "پشتیبانی کامل داخل ایران: حتی در زمان قطع اینترنت بین‌الملل، Failover رکوردهای آروان بدون توقف ادامه می‌یابد."
-      : "در صورت قطع دسترسی مستقیم به Cloudflare، درخواست به‌صورت رمزنگاری‌شده از ایجنت متصل ارسال می‌شود.";
+    hint.innerHTML = isArvan
+      ? "در آروان کلود از بخش <code>Machine Users</code> یک <code>API Key</code> با دسترسی DNS بسازید، کپی کنید و در کادر زیر Paste نمایید (حتی در قطعی اینترنت بین‌الملل فعال می‌ماند)."
+      : "در Cloudflare قالب <code>Edit zone DNS</code> را انتخاب کنید، دامنه را مشخص کنید، توکن را بسازید و در کادر زیر کپی کنید (پشتیبانی از رله رمزنگاری‌شده mTLS).";
   }
 }
 document.getElementById("cf-acc-provider")?.addEventListener("change", syncDNSProviderUI);
+document.getElementById("btn-cf-add-fb-ip")?.addEventListener("click", () => addCFFallbackIPRow(""));
+document.getElementById("btn-cf-fetch-remote")?.addEventListener("click", fetchRemoteDNSRecords);
+document.getElementById("cf-remote-records")?.addEventListener("click", (ev) => {
+  const btn = ev.target.closest(".cf-pick-remote");
+  if (!btn) return;
+  const r = lastCFRemoteRecords[Number(btn.dataset.idx)];
+  if (!r) return;
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  setVal("cf-rec-cfid", r.id || "");
+  setVal("cf-rec-name", r.name || "");
+  setVal("cf-rec-type", r.type || "A");
+  setVal("cf-rec-content", r.content || "");
+  const prox = document.getElementById("cf-rec-proxied");
+  if (prox) prox.checked = Boolean(r.proxied);
+  const picker = document.getElementById("cf-rec-account-picker");
+  if (picker && picker.value) setVal("cf-rec-account", picker.value);
+  document.getElementById("cf-record-form")?.scrollIntoView({ behavior: "smooth", block: "center" });
+});
 syncDNSProviderUI();
 (async () => {
   const el = document.getElementById("toggle-discover-ext");

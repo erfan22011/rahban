@@ -289,6 +289,7 @@ type DNSRecord struct {
 	Name             string    `json:"name"`
 	Type             string    `json:"type"`
 	Content          string    `json:"content"`
+	PrimaryIP        string    `json:"primary_ip,omitempty"`
 	PreviousContent  string    `json:"previous_content,omitempty"`
 	TTL              int       `json:"ttl"`
 	Weight           int       `json:"weight,omitempty"` // Real DNS failover weight (default 100)
@@ -296,6 +297,7 @@ type DNSRecord struct {
 	PreviousProxied  bool      `json:"previous_proxied"`
 	PrimaryServerID  string    `json:"primary_server_id,omitempty"`
 	FallbackOrder    []string  `json:"fallback_order,omitempty"`
+	FallbackIPs      []string  `json:"fallback_ips,omitempty"` // Up to 5 fallback IPs for automatic DNS failover
 	ActiveServerID   string    `json:"active_server_id,omitempty"`
 	PreferredTunnel  string    `json:"preferred_tunnel,omitempty"`
 	PreservePorts    bool      `json:"preserve_ports"`
