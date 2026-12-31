@@ -1073,8 +1073,73 @@ document.getElementById("ct-family")?.addEventListener("change", (ev) => {
 document.getElementById("bt-family")?.addEventListener("change", (ev) => {
   populateTransportSelectFor("bt-type", ev.target.value);
 });
+const LOCAL_IP_TUNNEL_TYPES = new Set([
+  "rahban_stealth_l3", "gre", "gre6", "gre_link", "ipip", "sit", "local_ip",
+]);
+
+async function autoRegenEditEndpointsForType(newType) {
+  const localEl = document.getElementById("te-local-ep");
+  const remoteEl = document.getElementById("te-remote-ep");
+  const tunPortEl = document.getElementById("te-tun-port");
+  const portsEl = document.getElementById("te-ports");
+  const msgEl = document.getElementById("te-msg");
+  const modal = document.getElementById("tunnel-edit-modal");
+  const prevType = modal?.dataset?.lastType || modal?.dataset?.origType || "";
+  if (modal) modal.dataset.lastType = newType;
+  if (!newType || newType === prevType) return;
+
+  const isLocal = LOCAL_IP_TUNNEL_TYPES.has(newType);
+  const oldTunPort = String(tunPortEl?.value || "").trim();
+
+  // Immediately clear stale public/local endpoints so old values never linger.
+  if (localEl) localEl.value = "";
+  if (remoteEl) remoteEl.value = "";
+  if (isLocal && tunPortEl) tunPortEl.value = "0";
+  if (isLocal && portsEl && oldTunPort && oldTunPort !== "0") {
+    portsEl.value = portsEl.value
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s && s !== oldTunPort)
+      .join(",");
+  }
+
+  try {
+    const gen = await api("/api/v1/tunnels/generate", {
+      method: "POST",
+      body: JSON.stringify({ tunnel_type: newType }),
+    });
+    if (isLocal) {
+      if (localEl) localEl.value = gen.local_endpoint || "";
+      if (remoteEl) remoteEl.value = gen.remote_endpoint || "";
+      if (tunPortEl) tunPortEl.value = "0";
+      if (msgEl) {
+        msgEl.textContent = currentLang === "en"
+          ? `Generated local-IP endpoints for ${newType} (${gen.routing_deps?.join(", ") || ""}). Public IP:port cleared.`
+          : `مقادیر IP لوکال برای «${newType}» به‌صورت خودکار تولید شد و IP:Port قبلی پاک شد (${gen.routing_deps?.join(", ") || ""}).`;
+      }
+    } else {
+      if (localEl) localEl.value = gen.local_endpoint || "";
+      if (remoteEl) remoteEl.value = gen.remote_endpoint || "";
+      const portMatch = String(gen.local_endpoint || "").match(/:(\d+)$/);
+      if (tunPortEl) tunPortEl.value = portMatch ? portMatch[1] : (tunPortEl.value || "0");
+      if (msgEl) {
+        msgEl.textContent = currentLang === "en"
+          ? `Generated endpoint/port values for ${newType}.`
+          : `مقادیر Endpoint و پورت برای «${newType}» به‌صورت خودکار بازتولید شد.`;
+      }
+    }
+  } catch (e) {
+    if (msgEl) msgEl.textContent = (currentLang === "en" ? "Auto-generate failed: " : "خطا در تولید خودکار مقادیر: ") + e.message;
+  }
+}
+
 document.getElementById("te-family")?.addEventListener("change", (ev) => {
   populateTransportSelectFor("te-type", ev.target.value);
+  const newType = document.getElementById("te-type")?.value || "";
+  autoRegenEditEndpointsForType(newType);
+});
+document.getElementById("te-type")?.addEventListener("change", (ev) => {
+  autoRegenEditEndpointsForType(ev.target.value);
 });
 populateFamilySelect();
 
@@ -1984,6 +2049,7 @@ async function openEditTunnel(id) {
   document.getElementById("te-apply").checked = true;
   document.getElementById("te-msg").textContent = "";
   modal.dataset.origType = t.type || "";
+  modal.dataset.lastType = t.type || "";
   modal.classList.remove("hidden");
   document.body.style.overflow = "hidden";
 }
