@@ -473,6 +473,7 @@
           </div>
           <div id="cf-accounts" style="margin-bottom:12px;"></div>
           <form id="cf-account-form" class="stack-form" autocomplete="off" style="padding-top:12px;border-top:1px solid var(--border);">
+            <input type="hidden" id="cf-acc-edit-id" value="" />
             <div class="grid-2" style="gap:10px;">
               <div class="field-group">
                 <label>سرویس‌دهنده DNS</label>
@@ -509,7 +510,10 @@
             </div>
             <div class="form-row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin:2px 0 0;">
               <label class="checkbox-row"><input type="checkbox" name="dry_run" /> حالت Dry-Run / آزمایشی (برای اتصال واقعی تیک نزنید)</label>
-              <button class="btn btn-primary" type="submit">اتصال و ذخیره حساب DNS</button>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <button class="btn btn-sm" type="button" id="btn-cf-acc-cancel" style="display:none;">انصراف</button>
+                <button class="btn btn-primary" type="submit" id="btn-cf-acc-submit">اتصال و ذخیره حساب DNS</button>
+              </div>
             </div>
           </form>
         </div>
@@ -535,6 +539,7 @@
             <div id="cf-remote-records" style="margin-bottom:12px;"></div>
             <div id="cf-records" style="margin-bottom:12px;"></div>
             <form id="cf-record-form" class="stack-form" autocomplete="off" style="padding-top:12px;border-top:1px solid var(--border);">
+              <input type="hidden" id="cf-rec-edit-id" value="" />
               <input type="hidden" name="cloudflare_record_id" id="cf-rec-cfid" value="" />
               <div class="grid-3" style="gap:10px;">
                 <div class="field-group">
@@ -586,7 +591,10 @@
                 <label class="checkbox-row"><input type="checkbox" name="auto_failover" checked /> تعویض خودکار هنگام قطعی</label>
                 <label class="checkbox-row"><input type="checkbox" name="auto_failback" checked /> بازگشت خودکار وقتی IP اصلی سالم شد</label>
               </div>
-              <button class="btn btn-primary" type="submit">ثبت تنظیمات Failover رکورد</button>
+              <div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;">
+                <button class="btn btn-sm" type="button" id="btn-cf-rec-cancel" style="display:none;">انصراف از ویرایش</button>
+                <button class="btn btn-primary" type="submit" id="btn-cf-rec-submit">ثبت تنظیمات Failover رکورد</button>
+              </div>
             </form>
           </div>
         </div>
@@ -990,6 +998,6 @@
       </div>
     </div>
   </div>
-  <script src="app.js?v=20261231v51"></script>
+  <script src="app.js?v=20261231v52"></script>
 </body>
 </html>

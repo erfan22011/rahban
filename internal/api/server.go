@@ -150,6 +150,7 @@ func (s *Server) registerRoutes(staticDir string) {
 	// Cloudflare & ArvanCloud DNS
 	s.mux.HandleFunc("GET /api/v1/cloudflare/accounts", s.authed(security.RoleViewer, s.handleListCFAccounts))
 	s.mux.HandleFunc("POST /api/v1/cloudflare/accounts", s.authed(security.RoleAdmin, s.handleAddCFAccount))
+	s.mux.HandleFunc("PUT /api/v1/cloudflare/accounts/{id}", s.authed(security.RoleAdmin, s.handleUpdateCFAccount))
 	s.mux.HandleFunc("DELETE /api/v1/cloudflare/accounts/{id}", s.authed(security.RoleAdmin, s.handleDeleteCFAccount))
 	s.mux.HandleFunc("GET /api/v1/cloudflare/accounts/{id}/records", s.authed(security.RoleViewer, s.handleListRemoteDNSRecords))
 	s.mux.HandleFunc("GET /api/v1/cloudflare/records", s.authed(security.RoleViewer, s.handleListDNSRecords))
@@ -2594,6 +2595,64 @@ func (s *Server) handleAddCFAccount(w http.ResponseWriter, r *http.Request, p se
 	writeJSON(w, http.StatusCreated, acc)
 }
 
+func (s *Server) handleUpdateCFAccount(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	id := r.PathValue("id")
+	acc, ok := s.engine.Store.GetCloudflareAccount(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "dns account not found"})
+		return
+	}
+	var in struct {
+		Provider string `json:"provider"`
+		Name     string `json:"name"`
+		ZoneID   string `json:"zone_id"`
+		Domain   string `json:"domain"`
+		APIToken string `json:"api_token"`
+		DryRun   *bool  `json:"dry_run"`
+		Enabled  *bool  `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	if strings.TrimSpace(in.Provider) != "" {
+		prov := strings.ToLower(strings.TrimSpace(in.Provider))
+		if prov == "arvancloud" || prov == "cloudflare" {
+			acc.Provider = prov
+		}
+	}
+	if strings.TrimSpace(in.Name) != "" {
+		acc.Name = strings.TrimSpace(in.Name)
+	}
+	if strings.TrimSpace(in.Domain) != "" {
+		acc.Domain = strings.TrimSpace(in.Domain)
+	}
+	if strings.TrimSpace(in.ZoneID) != "" || acc.Provider == "arvancloud" {
+		acc.ZoneID = strings.TrimSpace(in.ZoneID)
+	}
+	if strings.TrimSpace(in.APIToken) != "" {
+		encTok, err := s.engine.Encrypt.EncryptString(strings.TrimSpace(in.APIToken))
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to encrypt token"})
+			return
+		}
+		acc.TokenEncrypted = encTok
+		acc.MaskedToken = security.MaskSecret(strings.TrimSpace(in.APIToken))
+	}
+	if in.DryRun != nil {
+		acc.DryRun = *in.DryRun
+	}
+	if in.Enabled != nil {
+		acc.Enabled = *in.Enabled
+	}
+	if err := s.engine.Store.UpsertCloudflareAccount(acc); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.engine.RecordAudit(p.Name, string(p.Role), "dns_account_update", acc.ID, "ok", fmt.Sprintf("enabled=%t dry_run=%t", acc.Enabled, acc.DryRun), r.RemoteAddr)
+	writeJSON(w, http.StatusOK, acc)
+}
+
 func (s *Server) handleDeleteCFAccount(w http.ResponseWriter, r *http.Request, p security.Principal) {
 	id := r.PathValue("id")
 	if _, ok := s.engine.Store.GetCloudflareAccount(id); !ok {
@@ -2725,6 +2784,7 @@ func (s *Server) handleUpdateDNSRecord(w http.ResponseWriter, r *http.Request, p
 	var in struct {
 		PrimaryIP       string   `json:"primary_ip"`
 		PrimaryServerID string   `json:"primary_server_id"`
+		PreferredTunnel string   `json:"preferred_tunnel"`
 		FallbackOrder   []string `json:"fallback_order"`
 		FallbackIPs     []string `json:"fallback_ips"`
 		Proxied         *bool    `json:"proxied"`
@@ -2746,6 +2806,7 @@ func (s *Server) handleUpdateDNSRecord(w http.ResponseWriter, r *http.Request, p
 		existing.PrimaryIP = strings.TrimSpace(in.PrimaryIP)
 	}
 	existing.PrimaryServerID = in.PrimaryServerID
+	existing.PreferredTunnel = strings.TrimSpace(in.PreferredTunnel)
 	if in.FallbackOrder != nil {
 		existing.FallbackOrder = in.FallbackOrder
 	}

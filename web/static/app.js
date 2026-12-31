@@ -431,7 +431,10 @@ document.addEventListener("click", (ev) => {
   }
   else if (act === "switch-dns") switchDNS(id);
   else if (act === "rollback-dns") rollbackDNS(id);
+  else if (act === "edit-dns-acc") startEditDNSAccount(id);
+  else if (act === "toggle-dns-acc") toggleDNSAccountEnabled(id);
   else if (act === "delete-dns-acc") deleteDNSAccount(id);
+  else if (act === "edit-dns-rec") startEditDNSRecord(id);
   else if (act === "delete-dns-rec") deleteDNSRecord(id);
   else if (act === "verify-bkp") verifyBkp(id);
   else if (act === "restore-bkp") restoreBkp(id);
@@ -1722,6 +1725,8 @@ let lastCFRemoteRecords = [];
 let autoFetchedCFAccountID = "";
 let selectedCFRemoteID = "";
 let lastAllTunnelsCache = [];
+let lastCFAccountsCache = [];
+let lastCFRecordsCache = [];
 
 async function syncCFTunnelOptions() {
   const tunSel = document.getElementById("cf-rec-tunnel");
@@ -1830,6 +1835,8 @@ async function fetchRemoteDNSRecords() {
 }
 
 function renderCloudflare(accs, recs) {
+  lastCFAccountsCache = Array.isArray(accs) ? accs : [];
+  lastCFRecordsCache = Array.isArray(recs) ? recs : [];
   const cfAccBox = document.getElementById("cf-accounts");
   const accSel = document.getElementById("cf-rec-account");
   const picker = document.getElementById("cf-rec-account-picker");
@@ -1880,11 +1887,23 @@ function renderCloudflare(accs, recs) {
     cfAccBox.innerHTML = accs.map((a) => {
       const prov = (a.provider || "cloudflare").toLowerCase() === "arvancloud" ? "ArvanCloud" : "Cloudflare";
       const provCls = prov === "ArvanCloud" ? "pill-ok" : "pill-info";
+      const isEnabled = a.enabled !== false;
       return `
-      <div class="mini-row" style="gap:8px;align-items:center;">
-        <div style="min-width:0;flex:1;"><strong>${esc(a.name)}</strong> <span class="pill ${provCls}" style="font-size:10px;">${prov}</span><div class="muted">${esc(a.domain)} • Token: ${esc(a.masked_token)}</div></div>
-        <span class="pill ${a.dry_run ? 'pill-warn' : 'pill-ok'}">${a.dry_run ? 'Dry-Run' : 'Live API'}</span>
-        <button class="btn btn-sm btn-danger" type="button" data-action="delete-dns-acc" data-id="${esc(a.id)}">${currentLang === "en" ? "Del" : "حذف"}</button>
+      <div class="mini-row" style="gap:10px;align-items:center;padding:10px 12px;border-radius:10px;border:1px solid var(--border);margin-bottom:8px;${isEnabled ? "" : "opacity:0.7;"}">
+        <div style="min-width:0;flex:1;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong>${esc(a.name)}</strong>
+            <span class="pill ${provCls}" style="font-size:10px;">${prov}</span>
+            <span class="pill ${isEnabled ? "pill-ok" : "pill-err"}" style="font-size:10px;">${isEnabled ? "فعال" : "معلق"}</span>
+            <span class="pill ${a.dry_run ? "pill-warn" : "pill-info"}" style="font-size:10px;">${a.dry_run ? "Dry-Run" : "Live API"}</span>
+          </div>
+          <div class="muted" style="font-size:11px;margin-top:2px;" dir="ltr">${esc(a.domain)} • Token: ${esc(a.masked_token)}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-sm" type="button" data-action="edit-dns-acc" data-id="${esc(a.id)}">ویرایش</button>
+          <button class="btn btn-sm" type="button" data-action="toggle-dns-acc" data-id="${esc(a.id)}">${isEnabled ? "تعلیق" : "فعال‌سازی"}</button>
+          <button class="btn btn-sm btn-danger" type="button" data-action="delete-dns-acc" data-id="${esc(a.id)}">حذف</button>
+        </div>
       </div>`;
     }).join("");
   }
@@ -1899,21 +1918,41 @@ function renderCloudflare(accs, recs) {
   } else {
     recBox.innerHTML = recs.map((r) => {
       const fbs = Array.isArray(r.fallback_ips) && r.fallback_ips.length
-        ? r.fallback_ips.map((ip) => `<code>${esc(ip)}</code>`).join(" , ")
-        : "—";
-      const priIP = r.primary_ip ? `<code>${esc(r.primary_ip)}</code>` : `<code>${esc(r.content)}</code>`;
+        ? r.fallback_ips.map((ip) => `<code dir="ltr" style="font-size:11px;">${esc(ip)}</code>`).join(" ")
+        : `<span class="muted">—</span>`;
+      const priIP = r.primary_ip || r.content;
+      const isSwitched = priIP && r.content && r.content !== priIP;
       const boundTun = r.preferred_tunnel
         ? (lastAllTunnelsCache.find((t) => t.id === r.preferred_tunnel || t.interface_name === r.preferred_tunnel)?.name || r.preferred_tunnel)
-        : (currentLang === "en" ? "All / Server" : "همه تانل‌های سرور");
+        : "همه تانل‌های سرور";
       return `
-      <div class="cf-rec">
-        <div><strong>${esc(r.name)}</strong> (${esc(r.type)}) → <code dir="ltr">${esc(r.content)}</code> ${r.simulated ? '<span class="pill pill-warn">Dry-Run</span>' : ''} ${r.weight ? `<span class="pill pill-info ltr-num">W:${esc(r.weight)}</span>` : ''}</div>
-        <div class="muted" style="font-size:12px;">IP اصلی: ${priIP} • جایگزین‌ها: ${fbs}</div>
-        <div class="muted" style="font-size:11px;">تانل متصل: <strong>${esc(boundTun)}</strong> • Proxy: ${r.proxied ? "ON" : "OFF"} • Failover: ${r.auto_failover ? "ON" : "OFF"} • Failback: ${r.auto_failback ? "ON" : "OFF"}</div>
-        <div class="cf-rec-actions">
-          <button class="btn btn-sm btn-primary" data-action="switch-dns" data-id="${esc(r.id)}">${currentLang === "en" ? "Switch IP" : "تعویض IP رکورد"}</button>
-          <button class="btn btn-sm" data-action="rollback-dns" data-id="${esc(r.id)}">Rollback</button>
-          <button class="btn btn-sm btn-danger" data-action="delete-dns-rec" data-id="${esc(r.id)}">${currentLang === "en" ? "Del" : "حذف"}</button>
+      <div class="cf-rec" style="padding:12px 14px;border-radius:12px;border:1px solid var(--border);display:flex;flex-direction:column;gap:8px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong dir="ltr" style="font-size:14px;">${esc(r.name)}</strong>
+            <span class="pill pill-info" style="font-size:10px;">${esc(r.type)}</span>
+            <span class="pill ${isSwitched ? "pill-warn" : "pill-ok"}" style="font-size:10px;">${isSwitched ? "روی IP جایگزین" : "در حالت اصلی"}</span>
+            ${r.simulated ? '<span class="pill pill-warn" style="font-size:10px;">Dry-Run</span>' : ''}
+          </div>
+          <code dir="ltr" style="font-size:12px;font-weight:600;">${esc(r.content)}</code>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px;" class="muted">
+          <span>اصلی: <code dir="ltr">${esc(priIP)}</code></span>
+          <span>جایگزین: ${fbs}</span>
+          <span>تانل: <strong>${esc(boundTun)}</strong></span>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <span class="pill ${r.proxied ? "pill-info" : ""}" style="font-size:10px;">Proxy: ${r.proxied ? "ON" : "OFF"}</span>
+            <span class="pill ${r.auto_failover ? "pill-ok" : ""}" style="font-size:10px;">Failover: ${r.auto_failover ? "ON" : "OFF"}</span>
+            <span class="pill ${r.auto_failback ? "pill-ok" : ""}" style="font-size:10px;">Failback: ${r.auto_failback ? "ON" : "OFF"}</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm btn-primary" type="button" data-action="switch-dns" data-id="${esc(r.id)}">تعویض IP</button>
+            <button class="btn btn-sm" type="button" data-action="edit-dns-rec" data-id="${esc(r.id)}">ویرایش</button>
+            <button class="btn btn-sm" type="button" data-action="rollback-dns" data-id="${esc(r.id)}">Rollback</button>
+            <button class="btn btn-sm btn-danger" type="button" data-action="delete-dns-rec" data-id="${esc(r.id)}">حذف</button>
+          </div>
         </div>
       </div>`;
     }).join("");
@@ -2593,21 +2632,131 @@ async function saveXUI(ev) {
   }
   await refreshXUIInbounds();
 }
+function resetCFAccountForm() {
+  const form = document.getElementById("cf-account-form");
+  if (form) form.reset();
+  const idEl = document.getElementById("cf-acc-edit-id");
+  if (idEl) idEl.value = "";
+  const tokEl = document.getElementById("cf-token-input");
+  if (tokEl) tokEl.required = true;
+  const subBtn = document.getElementById("btn-cf-acc-submit");
+  if (subBtn) subBtn.textContent = "اتصال و ذخیره حساب DNS";
+  const cancelBtn = document.getElementById("btn-cf-acc-cancel");
+  if (cancelBtn) cancelBtn.style.display = "none";
+  syncDNSProviderUI();
+}
+
+function startEditDNSAccount(id) {
+  const a = (lastCFAccountsCache || []).find((x) => x.id === id);
+  if (!a) return;
+  const form = document.getElementById("cf-account-form");
+  if (!form) return;
+  document.getElementById("cf-acc-edit-id").value = a.id;
+  form.elements["provider"].value = a.provider || "cloudflare";
+  form.elements["name"].value = a.name || "";
+  form.elements["domain"].value = a.domain || "";
+  form.elements["zone_id"].value = a.zone_id || "";
+  form.elements["dry_run"].checked = Boolean(a.dry_run);
+  const tokEl = document.getElementById("cf-token-input");
+  if (tokEl) { tokEl.value = ""; tokEl.required = false; tokEl.placeholder = "خالی بگذارید تا توکن قبلی حفظ شود"; }
+  const subBtn = document.getElementById("btn-cf-acc-submit");
+  if (subBtn) subBtn.textContent = "ذخیره تغییرات حساب";
+  const cancelBtn = document.getElementById("btn-cf-acc-cancel");
+  if (cancelBtn) cancelBtn.style.display = "";
+  syncDNSProviderUI();
+  form.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+async function toggleDNSAccountEnabled(id) {
+  const a = (lastCFAccountsCache || []).find((x) => x.id === id);
+  if (!a) return;
+  const next = a.enabled === false;
+  try {
+    await api(`/api/v1/cloudflare/accounts/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify({ enabled: next }),
+    });
+    refreshAll();
+  } catch (e) {
+    await rbAlert("خطا: " + e.message);
+  }
+}
+
+function resetCFRecordForm() {
+  const form = document.getElementById("cf-record-form");
+  if (form) form.reset();
+  const idEl = document.getElementById("cf-rec-edit-id");
+  if (idEl) idEl.value = "";
+  const cfid = document.getElementById("cf-rec-cfid");
+  if (cfid) cfid.value = "";
+  const fbBox = document.getElementById("cf-fallback-ips-list");
+  if (fbBox) fbBox.innerHTML = "";
+  const subBtn = document.getElementById("btn-cf-rec-submit");
+  if (subBtn) subBtn.textContent = "ثبت تنظیمات Failover رکورد";
+  const cancelBtn = document.getElementById("btn-cf-rec-cancel");
+  if (cancelBtn) cancelBtn.style.display = "none";
+}
+
+function startEditDNSRecord(id) {
+  const r = (lastCFRecordsCache || []).find((x) => x.id === id);
+  if (!r) return;
+  const form = document.getElementById("cf-record-form");
+  if (!form) return;
+  document.getElementById("cf-rec-edit-id").value = r.id;
+  document.getElementById("cf-rec-cfid").value = r.cloudflare_record_id || "";
+  document.getElementById("cf-rec-account").value = r.account_id || "";
+  document.getElementById("cf-rec-type").value = r.type || "A";
+  document.getElementById("cf-rec-name").value = r.name || "";
+  document.getElementById("cf-rec-content").value = r.primary_ip || r.content || "";
+  document.getElementById("cf-rec-primary").value = r.primary_server_id || "";
+  syncCFTunnelOptions().then(() => {
+    const tSel = document.getElementById("cf-rec-tunnel");
+    if (tSel && r.preferred_tunnel) tSel.value = r.preferred_tunnel;
+  });
+  form.elements["weight"].value = r.weight || 100;
+  document.getElementById("cf-rec-proxied").checked = Boolean(r.proxied);
+  form.elements["auto_failover"].checked = Boolean(r.auto_failover);
+  form.elements["auto_failback"].checked = Boolean(r.auto_failback);
+  const fbBox = document.getElementById("cf-fallback-ips-list");
+  if (fbBox) {
+    fbBox.innerHTML = "";
+    const ips = Array.isArray(r.fallback_ips) ? r.fallback_ips : [];
+    if (ips.length === 0) addCFFallbackIPRow("");
+    else ips.slice(0, 5).forEach((ip) => addCFFallbackIPRow(ip));
+  }
+  const subBtn = document.getElementById("btn-cf-rec-submit");
+  if (subBtn) subBtn.textContent = "ذخیره تغییرات رکورد";
+  const cancelBtn = document.getElementById("btn-cf-rec-cancel");
+  if (cancelBtn) cancelBtn.style.display = "";
+  form.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
 async function addCFAccount(ev) {
   ev.preventDefault();
   const f = new FormData(ev.target);
+  const editID = String(document.getElementById("cf-acc-edit-id")?.value || "").trim();
   try {
-    await api("/api/v1/cloudflare/accounts", {
-      method: "POST",
-      body: JSON.stringify({
-        provider: f.get("provider") || "cloudflare",
-        name: f.get("name"), domain: f.get("domain"), zone_id: f.get("zone_id") || "",
-        api_token: f.get("api_token"), dry_run: f.get("dry_run") === "on",
-      }),
-    });
-    ev.target.reset();
+    if (editID) {
+      await api(`/api/v1/cloudflare/accounts/${encodeURIComponent(editID)}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          provider: f.get("provider") || "cloudflare",
+          name: f.get("name"), domain: f.get("domain"), zone_id: f.get("zone_id") || "",
+          api_token: f.get("api_token") || "", dry_run: f.get("dry_run") === "on",
+        }),
+      });
+    } else {
+      await api("/api/v1/cloudflare/accounts", {
+        method: "POST",
+        body: JSON.stringify({
+          provider: f.get("provider") || "cloudflare",
+          name: f.get("name"), domain: f.get("domain"), zone_id: f.get("zone_id") || "",
+          api_token: f.get("api_token"), dry_run: f.get("dry_run") === "on",
+        }),
+      });
+    }
     autoFetchedCFAccountID = "";
-    syncDNSProviderUI();
+    resetCFAccountForm();
     refreshAll();
   } catch (e) {
     await rbAlert("خطا: " + e.message);
@@ -2637,31 +2786,44 @@ async function addCFRecord(ev) {
   const w = Number(f.get("weight") || 100);
   const content = String(f.get("content") || "").trim();
   const fallbackIPs = getCFFallbackIPs();
+  const editID = String(document.getElementById("cf-rec-edit-id")?.value || "").trim();
   try {
-    await api("/api/v1/cloudflare/records", {
-      method: "POST",
-      body: JSON.stringify({
-        account_id: f.get("account_id"),
-        cloudflare_record_id: String(f.get("cloudflare_record_id") || "").trim(),
-        type: f.get("type"),
-        name: f.get("name"),
-        content,
-        primary_ip: content,
-        fallback_ips: fallbackIPs,
-        weight: w > 0 ? w : 100,
-        primary_server_id: String(f.get("primary_server_id") || "").trim(),
-        preferred_tunnel: String(f.get("preferred_tunnel") || "").trim(),
-        preserve_ports: true,
-        proxied: f.get("proxied") === "on",
-        auto_failover: f.get("auto_failover") === "on",
-        auto_failback: f.get("auto_failback") === "on",
-      }),
-    });
-    ev.target.reset();
-    const cfid = document.getElementById("cf-rec-cfid");
-    if (cfid) cfid.value = "";
-    const fbBox = document.getElementById("cf-fallback-ips-list");
-    if (fbBox) fbBox.innerHTML = "";
+    if (editID) {
+      await api(`/api/v1/cloudflare/records/${encodeURIComponent(editID)}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          primary_ip: content,
+          fallback_ips: fallbackIPs,
+          weight: w > 0 ? w : 100,
+          primary_server_id: String(f.get("primary_server_id") || "").trim(),
+          preferred_tunnel: String(f.get("preferred_tunnel") || "").trim(),
+          proxied: f.get("proxied") === "on",
+          auto_failover: f.get("auto_failover") === "on",
+          auto_failback: f.get("auto_failback") === "on",
+        }),
+      });
+    } else {
+      await api("/api/v1/cloudflare/records", {
+        method: "POST",
+        body: JSON.stringify({
+          account_id: f.get("account_id"),
+          cloudflare_record_id: String(f.get("cloudflare_record_id") || "").trim(),
+          type: f.get("type"),
+          name: f.get("name"),
+          content,
+          primary_ip: content,
+          fallback_ips: fallbackIPs,
+          weight: w > 0 ? w : 100,
+          primary_server_id: String(f.get("primary_server_id") || "").trim(),
+          preferred_tunnel: String(f.get("preferred_tunnel") || "").trim(),
+          preserve_ports: true,
+          proxied: f.get("proxied") === "on",
+          auto_failover: f.get("auto_failover") === "on",
+          auto_failback: f.get("auto_failback") === "on",
+        }),
+      });
+    }
+    resetCFRecordForm();
     refreshAll();
   } catch (e) {
     await rbAlert("خطا: " + e.message);
@@ -3320,6 +3482,8 @@ function syncDNSProviderUI() {
 }
 document.getElementById("cf-acc-provider")?.addEventListener("change", syncDNSProviderUI);
 document.getElementById("cf-rec-primary")?.addEventListener("change", syncCFTunnelOptions);
+document.getElementById("btn-cf-acc-cancel")?.addEventListener("click", resetCFAccountForm);
+document.getElementById("btn-cf-rec-cancel")?.addEventListener("click", resetCFRecordForm);
 document.getElementById("btn-cf-add-fb-ip")?.addEventListener("click", () => addCFFallbackIPRow(""));
 document.getElementById("btn-cf-fetch-remote")?.addEventListener("click", () => { autoFetchedCFAccountID = ""; fetchRemoteDNSRecords(); });
 document.getElementById("cf-rec-account-picker")?.addEventListener("change", (ev) => {
