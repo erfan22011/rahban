@@ -595,7 +595,7 @@ func (e *Engine) handleFailover(ctx context.Context, dec failover.Decision, fail
 			if len(rec.FallbackIPs) > 0 {
 				for _, fip := range rec.FallbackIPs {
 					fip = strings.TrimSpace(fip)
-					if fip != "" && fip != rec.Content {
+					if fip != "" && fip != rec.PrimaryIP {
 						targetIP = fip
 						break
 					}
@@ -1375,6 +1375,9 @@ func (e *Engine) evaluateBoundTunnelDNSRecords(ctx context.Context, tunnels []*m
 			res, err := e.UpdateDNSRecordAny(ctx, acc, rec, rec.PrimaryIP, rec.Proxied, "bound tunnel recovered: "+bt.Name)
 			if err != nil {
 				continue
+			}
+			if rec.PrimaryServerID != "" {
+				rec.ActiveServerID = rec.PrimaryServerID
 			}
 			_ = e.Store.UpsertDNSRecord(rec)
 			e.RecordEvent(models.Event{
