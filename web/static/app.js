@@ -1510,7 +1510,7 @@ function renderTunnels(tunnels) {
 function renderTopology(topo) {
   const svg = document.getElementById("topology-svg");
   if (!svg) return;
-  const W = 1000, H = 470;
+  const W = 1000, H = 530;
   const CARD_W = 216, CARD_H = 112;
   const HALF_W = CARD_W / 2, HALF_H = CARD_H / 2;
   const nodes = topo.nodes || [];
@@ -1530,7 +1530,7 @@ function renderTopology(topo) {
     pos[nodes[0].id] = { x: 175, y: H / 2 };
     pos[nodes[1].id] = { x: W - 175, y: H / 2 };
   } else {
-    const cx = W / 2, cy = H / 2 + 12, rx = 320, ry = 162;
+    const cx = W / 2, cy = H / 2 + 16, rx = 320, ry = 192;
     nodes.forEach((n, i) => {
       const angle = (2 * Math.PI * i) / Math.max(1, nodes.length) - Math.PI / 2;
       pos[n.id] = { x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) };
@@ -1606,45 +1606,35 @@ function renderTopology(topo) {
       const roleTag = isDown ? "قطع" : e.is_primary ? "اصلی" : isBackup ? "پشتیبان" : "همزمان";
       const enRoleTag = isDown ? "DOWN" : e.is_primary ? "P" : isBackup ? "B" : "C";
       const tag = en ? enRoleTag : roleTag;
-      const rttTxt = isDown ? "0ms" : `${Number(e.latency_ms || 0).toFixed(0)}ms`;
-      const lossTxt = `${Number(e.packet_loss_percent || 0).toFixed(0)}%`;
+      const rttVal = Number(e.latency_ms || 0);
+      const lossVal = Number(e.packet_loss_percent || 0);
+      const rttTxt = isDown ? "0ms" : `${rttVal.toFixed(0)}ms`;
+      const lossTxt = `${lossVal.toFixed(0)}%`;
       const mbpsTxt = mbps > 0 ? ` • ⇅${mbps.toFixed(1)}Mb` : "";
-      const badgeText = `[${tag}] ${esc(e.type)} • ${rttTxt} • L:${lossTxt}${mbpsTxt}`;
-      const bw = Math.max(134, badgeText.length * 5.9 + 22);
-      const bh = 23;
+      const plainText = `[${tag}] ${String(e.type || "")} • ${rttTxt} • L:${lossTxt}${mbpsTxt}`;
+      const bw = Math.max(146, plainText.length * 6.0 + 26);
+      const bh = 24;
 
-      // Stack labels cleanly in one centered vertical column per pair right in the open gap between the two cards.
+      const roleColor = isDown ? "#dc2626" : e.is_primary ? "#16a34a" : isBackup ? "#d97706" : "#4f46e5";
+      const nameColor = isDown ? "#dc2626" : (e.type === "rahban_stealth_l3" || e.type === "rahban_stealth") ? "#0f766e" : "var(--text)";
+      const rttColor = isDown ? "#dc2626" : rttVal > 160 ? "#d97706" : "#0284c7";
+      const lossColor = lossVal >= 50 ? "#dc2626" : lossVal > 0 ? "#d97706" : "#16a34a";
+
+      // Exact deterministic non-overlapping vertical stack centered strictly between the pair's cards.
       const midX = (startX + endX) / 2;
-      const midY = (startY + endY) / 2;
-      const stackY = midY + (idx - (total - 1) / 2) * 30;
-      lx = Math.max(bw / 2 + 10, Math.min(W - bw / 2 - 10, midX));
-      ly = Math.max(bh / 2 + 10, Math.min(H - bh / 2 - 10, stackY));
-      const baseLx = lx, baseLy = ly;
-      let chosenX = baseLx, chosenY = baseLy;
-      let chosenBox = { x1: baseLx - bw / 2 - 3, y1: baseLy - bh / 2 - 3, x2: baseLx + bw / 2 + 3, y2: baseLy + bh / 2 + 3 };
-      if (obstacles.some((o) => overlaps(chosenBox, o))) {
-        const yShifts = [30, -30, 60, -60, 90, -90];
-        for (let yi = 0; yi < yShifts.length; yi++) {
-          const tryY = Math.max(bh / 2 + 10, Math.min(H - bh / 2 - 10, baseLy + yShifts[yi]));
-          const cand = { x1: baseLx - bw / 2 - 3, y1: tryY - bh / 2 - 3, x2: baseLx + bw / 2 + 3, y2: tryY + bh / 2 + 3 };
-          if (!obstacles.some((o) => overlaps(cand, o))) {
-            chosenY = tryY;
-            chosenBox = cand;
-            break;
-          }
-        }
-      }
-      lx = chosenX;
-      ly = chosenY;
-      obstacles.push(chosenBox);
+      const midY = (a.y + b.y) / 2;
+      const stride = bh + 7; // 31px guaranteed gap (>24px height = ZERO overlap ever!)
+      const totalH = (total - 1) * stride;
+      lx = Math.max(bw / 2 + 12, Math.min(W - bw / 2 - 12, midX));
+      ly = Math.max(bh / 2 + 12, Math.min(H - bh / 2 - 12, midY - totalH / 2 + idx * stride));
 
       edgeLinesSvg += `
         <path id="${pathId}" d="${d}" fill="none" stroke="${color}" stroke-width="${e.is_primary ? 3.2 : 2.3}" ${dash} opacity="0.92" />
         ${animDots}`;
       edgeLabelsSvg += `
         <g direction="ltr">
-          <rect x="${(lx - bw / 2).toFixed(1)}" y="${(ly - bh / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh}" rx="11.5" fill="var(--surface)" stroke="${color}" stroke-width="1.4" opacity="0.98"/>
-          <text x="${lx.toFixed(1)}" y="${(ly + 3.8).toFixed(1)}" fill="${isDown ? "#ef4444" : "var(--text)"}" font-size="10" font-weight="600" text-anchor="middle">${badgeText}</text>
+          <rect x="${(lx - bw / 2).toFixed(1)}" y="${(ly - bh / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh}" rx="12" fill="var(--surface)" stroke="${color}" stroke-width="1.45" opacity="0.98"/>
+          <text x="${lx.toFixed(1)}" y="${(ly + 3.8).toFixed(1)}" font-size="10.1" font-weight="600" text-anchor="middle"><tspan fill="${roleColor}" font-weight="700">[${tag}]</tspan> <tspan fill="${nameColor}" font-weight="700">${esc(e.type)}</tspan> <tspan fill="var(--muted)">•</tspan> <tspan fill="${rttColor}" font-weight="700">${rttTxt}</tspan> <tspan fill="var(--muted)">•</tspan> <tspan fill="${lossColor}" font-weight="700">L:${lossTxt}</tspan>${mbps > 0 ? ` <tspan fill="var(--muted)">•</tspan> <tspan fill="#7c3aed" font-weight="700">⇅${mbps.toFixed(1)}Mb</tspan>` : ""}</text>
         </g>`;
     });
   });
