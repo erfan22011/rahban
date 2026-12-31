@@ -51,9 +51,10 @@ func (e *Engine) Step(s *models.Server, candidates []*models.Server, policy mode
 	if !policy.Enabled {
 		return Decision{}
 	}
-	// Newly registered/enrolled servers with no Agent metrics heartbeat yet must remain StatusUnknown,
+	// Newly registered/enrolled servers with no Agent heartbeat yet must remain StatusUnknown,
 	// NEVER flip to StatusFailed or trigger failover against healthy nodes.
-	if s.Status == models.StatusUnknown && s.Metrics.RecordedAt.IsZero() {
+	// Servers that HAVE previously sent a heartbeat (!s.LastHeartbeat.IsZero()) MUST failover when they go offline.
+	if s.Status == models.StatusUnknown && s.LastHeartbeat.IsZero() && s.Metrics.RecordedAt.IsZero() {
 		return Decision{}
 	}
 	now := time.Now().UTC()
