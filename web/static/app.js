@@ -1719,6 +1719,8 @@ function renderTopology(topo) {
 }
 
 let lastCFRemoteRecords = [];
+let autoFetchedCFAccountID = "";
+let selectedCFRemoteID = "";
 
 function addCFFallbackIPRow(val = "") {
   const box = document.getElementById("cf-fallback-ips-list");
@@ -1785,14 +1787,17 @@ async function fetchRemoteDNSRecords() {
       box.innerHTML = `<div class="muted" style="font-size:12px;">${currentLang === "en" ? "No A/AAAA/CNAME records found." : "رکورد A/AAAA/CNAME روی این دامنه پیدا نشد."}</div>`;
       return;
     }
-    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th style="text-align:right;">ساب‌دامنه</th><th style="text-align:center;">نوع</th><th style="text-align:center;">IP / هدف فعلی</th><th style="text-align:center;">پروکسی</th><th style="text-align:center;">انتخاب</th></tr></thead><tbody>` +
-      lastCFRemoteRecords.map((r, idx) => `<tr>
+    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th style="text-align:center;width:54px;">انتخاب</th><th style="text-align:right;">ساب‌دامنه</th><th style="text-align:center;">نوع</th><th style="text-align:center;">IP / هدف فعلی</th><th style="text-align:center;">پروکسی</th></tr></thead><tbody>` +
+      lastCFRemoteRecords.map((r, idx) => {
+        const isSel = selectedCFRemoteID && selectedCFRemoteID === r.id;
+        return `<tr style="${isSel ? 'background:rgba(59,130,246,0.08);' : ''}">
+        <td style="text-align:center;"><input type="checkbox" class="cf-pick-remote" data-idx="${idx}" ${isSel ? "checked" : ""} /></td>
         <td style="text-align:right;" dir="ltr"><strong>${esc(r.name)}</strong></td>
         <td style="text-align:center;" dir="ltr">${esc(r.type)}</td>
         <td style="text-align:center;" dir="ltr"><code>${esc(r.content)}</code></td>
         <td style="text-align:center;">${r.proxied ? "ON" : "OFF"}</td>
-        <td style="text-align:center;"><button type="button" class="btn btn-sm btn-primary cf-pick-remote" data-idx="${idx}">${currentLang === "en" ? "Select" : "انتخاب"}</button></td>
-      </tr>`).join("") + `</tbody></table></div>`;
+      </tr>`;
+      }).join("") + `</tbody></table></div>`;
   } catch (e) {
     if (statusEl) statusEl.textContent = "خطا: " + e.message;
   }
@@ -1831,6 +1836,11 @@ function renderCloudflare(accs, recs) {
   const fbBox = document.getElementById("cf-fallback-ips-list");
   if (fbBox && fbBox.children.length === 0 && accs.length > 0) {
     addCFFallbackIPRow("");
+  }
+  const activeAccID = picker?.value || (accs[0] && accs[0].id) || "";
+  if (activeAccID && activeAccID !== autoFetchedCFAccountID) {
+    autoFetchedCFAccountID = activeAccID;
+    fetchRemoteDNSRecords();
   }
 
   if (!accs.length) {
@@ -2566,6 +2576,7 @@ async function addCFAccount(ev) {
       }),
     });
     ev.target.reset();
+    autoFetchedCFAccountID = "";
     syncDNSProviderUI();
     refreshAll();
   } catch (e) {
@@ -3278,22 +3289,36 @@ function syncDNSProviderUI() {
 }
 document.getElementById("cf-acc-provider")?.addEventListener("change", syncDNSProviderUI);
 document.getElementById("btn-cf-add-fb-ip")?.addEventListener("click", () => addCFFallbackIPRow(""));
-document.getElementById("btn-cf-fetch-remote")?.addEventListener("click", fetchRemoteDNSRecords);
-document.getElementById("cf-remote-records")?.addEventListener("click", (ev) => {
-  const btn = ev.target.closest(".cf-pick-remote");
-  if (!btn) return;
-  const r = lastCFRemoteRecords[Number(btn.dataset.idx)];
+document.getElementById("btn-cf-fetch-remote")?.addEventListener("click", () => { autoFetchedCFAccountID = ""; fetchRemoteDNSRecords(); });
+document.getElementById("cf-rec-account-picker")?.addEventListener("change", (ev) => {
+  autoFetchedCFAccountID = ev.target.value || "";
+  fetchRemoteDNSRecords();
+});
+document.getElementById("cf-remote-records")?.addEventListener("change", (ev) => {
+  const chk = ev.target.closest(".cf-pick-remote");
+  if (!chk) return;
+  const r = lastCFRemoteRecords[Number(chk.dataset.idx)];
   if (!r) return;
+  // Single active selection for the Failover form
+  for (const el of document.querySelectorAll(".cf-pick-remote")) {
+    if (el !== chk) el.checked = false;
+  }
+  selectedCFRemoteID = chk.checked ? (r.id || "") : "";
   const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-  setVal("cf-rec-cfid", r.id || "");
-  setVal("cf-rec-name", r.name || "");
-  setVal("cf-rec-type", r.type || "A");
-  setVal("cf-rec-content", r.content || "");
-  const prox = document.getElementById("cf-rec-proxied");
-  if (prox) prox.checked = Boolean(r.proxied);
-  const picker = document.getElementById("cf-rec-account-picker");
-  if (picker && picker.value) setVal("cf-rec-account", picker.value);
-  document.getElementById("cf-record-form")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  if (chk.checked) {
+    setVal("cf-rec-cfid", r.id || "");
+    setVal("cf-rec-name", r.name || "");
+    setVal("cf-rec-type", r.type || "A");
+    setVal("cf-rec-content", r.content || "");
+    const prox = document.getElementById("cf-rec-proxied");
+    if (prox) prox.checked = Boolean(r.proxied);
+    const picker = document.getElementById("cf-rec-account-picker");
+    if (picker && picker.value) setVal("cf-rec-account", picker.value);
+    // Auto-match enrolled primary server when IP matches
+    const matchSrv = (lastServersCache || []).find((s) => s.ip === r.content);
+    if (matchSrv) setVal("cf-rec-primary", matchSrv.id);
+    document.getElementById("cf-record-form")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
 });
 syncDNSProviderUI();
 (async () => {
