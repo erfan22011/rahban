@@ -1,16 +1,29 @@
-// Custom glassmorphic in-page dialog (replaces ALL raw browser await rbAlert()/await rbConfirm())
+// Custom glassmorphic in-page dialog (replaces ALL raw browser alert()/confirm()/prompt() with zero jumps)
 function rbDialog(message, opts = {}) {
   return new Promise((resolve) => {
     const modal = document.getElementById("rb-dialog-modal");
-    if (!modal) { resolve(!!opts.isAlert); return; }
+    if (!modal) { resolve(opts.isPrompt ? null : !!opts.isAlert); return; }
     const titleEl = document.getElementById("rb-dialog-title");
     const msgEl = document.getElementById("rb-dialog-msg");
+    const inpEl = document.getElementById("rb-dialog-input");
     const okBtn = document.getElementById("rb-dialog-ok");
     const cancelBtn = document.getElementById("rb-dialog-cancel");
     const closeBtn = document.getElementById("rb-dialog-close");
     const en = (typeof currentLang !== "undefined" && currentLang === "en");
-    if (titleEl) titleEl.textContent = opts.title || (opts.isAlert ? (en ? "Notice" : "اعلان") : (en ? "Confirm Action" : "تأیید عملیات"));
+    if (titleEl) {
+      titleEl.textContent = opts.title || (opts.isPrompt ? (en ? "Input Required" : "ورودی اطلاعات") : (opts.isAlert ? (en ? "Notice" : "اعلان") : (en ? "Confirm Action" : "تأیید عملیات")));
+    }
     if (msgEl) msgEl.textContent = String(message ?? "");
+    if (inpEl) {
+      if (opts.isPrompt) {
+        inpEl.style.display = "block";
+        inpEl.value = opts.defaultValue != null ? String(opts.defaultValue) : "";
+        inpEl.placeholder = opts.placeholder || "";
+      } else {
+        inpEl.style.display = "none";
+        inpEl.value = "";
+      }
+    }
     if (okBtn) okBtn.textContent = opts.okText || (opts.isAlert ? (en ? "OK" : "باشه") : (en ? "Confirm" : "تأیید"));
     if (cancelBtn) {
       cancelBtn.textContent = opts.cancelText || (en ? "Cancel" : "انصراف");
@@ -26,20 +39,30 @@ function rbDialog(message, opts = {}) {
       resolve(val);
     };
     const onKey = (ev) => {
-      if (ev.key === "Escape") done(false);
-      else if (ev.key === "Enter") done(true);
+      if (ev.key === "Escape") done(opts.isPrompt ? null : false);
+      else if (ev.key === "Enter") {
+        ev.preventDefault();
+        done(opts.isPrompt ? (inpEl?.value ?? "").trim() : true);
+      }
     };
-    okBtn.onclick = () => done(true);
-    cancelBtn.onclick = () => done(false);
-    closeBtn.onclick = () => done(false);
-    modal.onclick = (ev) => { if (ev.target === modal) done(false); };
+    okBtn.onclick = () => done(opts.isPrompt ? (inpEl?.value ?? "").trim() : true);
+    cancelBtn.onclick = () => done(opts.isPrompt ? null : false);
+    closeBtn.onclick = () => done(opts.isPrompt ? null : false);
+    modal.onclick = (ev) => { if (ev.target === modal) done(opts.isPrompt ? null : false); };
     document.addEventListener("keydown", onKey);
     modal.classList.remove("hidden");
-    setTimeout(() => okBtn?.focus(), 20);
+    requestAnimationFrame(() => {
+      try {
+        if (opts.isPrompt && inpEl) inpEl.focus({ preventScroll: true });
+        else okBtn?.focus({ preventScroll: true });
+      } catch { /* ignore */ }
+    });
   });
 }
 const rbAlert = (msg, title) => rbDialog(msg, { isAlert: true, title });
 const rbConfirm = (msg, title) => rbDialog(msg, { isAlert: false, title });
+const rbPrompt = (msg, defaultValue = "", title, placeholder = "") =>
+  rbDialog(msg, { isPrompt: true, defaultValue, title, placeholder });
 window.alert = (msg) => { rbAlert(msg); };
 
 const i18n = {
@@ -2664,7 +2687,7 @@ function startEditDNSAccount(id) {
   const cancelBtn = document.getElementById("btn-cf-acc-cancel");
   if (cancelBtn) cancelBtn.style.display = "";
   syncDNSProviderUI();
-  form.scrollIntoView({ behavior: "smooth", block: "center" });
+  form.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 async function toggleDNSAccountEnabled(id) {
@@ -2728,7 +2751,7 @@ function startEditDNSRecord(id) {
   if (subBtn) subBtn.textContent = "ذخیره تغییرات رکورد";
   const cancelBtn = document.getElementById("btn-cf-rec-cancel");
   if (cancelBtn) cancelBtn.style.display = "";
-  form.scrollIntoView({ behavior: "smooth", block: "center" });
+  form.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 async function addCFAccount(ev) {
@@ -2830,14 +2853,18 @@ async function addCFRecord(ev) {
   }
 }
 async function switchDNS(id) {
-  const ip = prompt("آدرس IP جدید برای ساب‌دامنه را وارد کنید:");
+  const ip = await rbPrompt("آدرس IP جدید برای ساب‌دامنه را وارد کنید:", "", "تعویض IP رکورد DNS", "مثلاً 212.80.10.232");
   if (!ip) return;
-  const res = await api(`/api/v1/cloudflare/records/${encodeURIComponent(id)}/switch`, {
-    method: "POST",
-    body: JSON.stringify({ new_content: ip, reason: "manual dashboard switch" }),
-  });
-  await rbAlert(res.message);
-  refreshAll();
+  try {
+    const res = await api(`/api/v1/cloudflare/records/${encodeURIComponent(id)}/switch`, {
+      method: "POST",
+      body: JSON.stringify({ new_content: ip, reason: "manual dashboard switch" }),
+    });
+    await rbAlert(res.message);
+    refreshAll();
+  } catch (e) {
+    await rbAlert("خطا: " + e.message);
+  }
 }
 async function rollbackDNS(id) {
   const res = await api(`/api/v1/cloudflare/records/${encodeURIComponent(id)}/rollback`, { method: "POST" });
@@ -3513,7 +3540,7 @@ document.getElementById("cf-remote-records")?.addEventListener("change", (ev) =>
     // Auto-match enrolled primary server when IP matches
     const matchSrv = (lastServersCache || []).find((s) => s.ip === r.content);
     if (matchSrv) setVal("cf-rec-primary", matchSrv.id);
-    document.getElementById("cf-record-form")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    document.getElementById("cf-record-form")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 });
 syncDNSProviderUI();
