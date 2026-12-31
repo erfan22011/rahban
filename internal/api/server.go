@@ -3902,7 +3902,7 @@ func (s *Server) handleAgentBinary(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-// handleStealthBinary serves the rahban-stealth binary strictly over mTLS 1.3 to authenticated agents.
+// handleStealthBinary serves the rahban-stealth or rahban-stealth-l3 binary strictly over mTLS 1.3 to authenticated agents.
 func (s *Server) handleStealthBinary(w http.ResponseWriter, r *http.Request) {
 	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mTLS client certificate required"})
@@ -3914,10 +3914,21 @@ func (s *Server) handleStealthBinary(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "unauthorized agent"})
 		return
 	}
-	binPath := "/usr/local/bin/rahban-stealth"
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	var binPath string
+	switch name {
+	case "", "rahban-stealth":
+		name = "rahban-stealth"
+		binPath = "/usr/local/bin/rahban-stealth"
+	case "rahban-stealth-l3":
+		binPath = "/usr/local/bin/rahban-stealth-l3"
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported binary name"})
+		return
+	}
 	data, err := os.ReadFile(binPath)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "rahban-stealth binary not available on core"})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": name + " binary not available on core"})
 		return
 	}
 	sum := sha256.Sum256(data)

@@ -606,7 +606,14 @@ WantedBy=multi-user.target
 			return CommandResult{Status: "failed", ErrText: "invalid rahban_stealth_l3 tunnel id"}
 		}
 		if _, err := os.Stat(bin); err != nil {
-			return CommandResult{Status: "failed", ErrText: "binary_missing: rahban-stealth-l3 not installed at " + bin}
+			if activeStealthFetcher != nil {
+				if ferr := activeStealthFetcher(ctx, "rahban-stealth-l3", bin); ferr != nil {
+					return CommandResult{Status: "failed", ErrText: "binary_missing: auto-download rahban-stealth-l3 failed: " + ferr.Error()}
+				}
+			}
+			if _, err2 := os.Stat(bin); err2 != nil {
+				return CommandResult{Status: "failed", ErrText: "binary_missing: rahban-stealth-l3 not installed at " + bin}
+			}
 		}
 		side := strings.ToLower(strings.TrimSpace(p["side"]))
 		if side != "eu" {
@@ -695,7 +702,14 @@ WantedBy=multi-user.target
 			return CommandResult{Status: "failed", ErrText: "invalid rahban_stealth tunnel id"}
 		}
 		if _, err := os.Stat(bin); err != nil {
-			return CommandResult{Status: "failed", ErrText: "binary_missing: rahban-stealth not installed at " + bin}
+			if activeStealthFetcher != nil {
+				if ferr := activeStealthFetcher(ctx, "rahban-stealth", bin); ferr != nil {
+					return CommandResult{Status: "failed", ErrText: "binary_missing: auto-download rahban-stealth failed: " + ferr.Error()}
+				}
+			}
+			if _, err2 := os.Stat(bin); err2 != nil {
+				return CommandResult{Status: "failed", ErrText: "binary_missing: rahban-stealth not installed at " + bin}
+			}
 		}
 		side := strings.ToLower(strings.TrimSpace(p["side"]))
 		if side != "eu" {

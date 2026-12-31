@@ -49,6 +49,7 @@ func New(cfg config.AgentConfig) (*Agent, error) {
 		},
 	}
 	_ = a.loadIdentity()
+	activeStealthFetcher = a.fetchStealthBinary
 	return a, nil
 }
 
@@ -276,6 +277,54 @@ func (a *Agent) maybeSelfUpdate(ctx context.Context, wantSHA string) {
 		return
 	}
 	os.Exit(0) // systemd Restart=always cleanly boots the new verified binary
+}
+
+var (
+	activeStealthFetcher func(ctx context.Context, name, dst string) error
+	stealthFetchMu       sync.Mutex
+)
+
+// fetchStealthBinary downloads an allowlisted Rahban tunnel binary from the Master Core
+// strictly over mTLS 1.3, verifies X-Rahban-SHA256, and atomically installs it (0755).
+func (a *Agent) fetchStealthBinary(ctx context.Context, name, dst string) error {
+	if name != "rahban-stealth" && name != "rahban-stealth-l3" {
+		return fmt.Errorf("unsupported binary: %s", name)
+	}
+	stealthFetchMu.Lock()
+	defer stealthFetchMu.Unlock()
+	fCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	u := a.cfg.CoreURL + "/api/v1/stealth/binary?name=" + url.QueryEscape(name)
+	req, err := http.NewRequestWithContext(fCtx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("core returned HTTP %d", resp.StatusCode)
+	}
+	wantSHA := strings.ToLower(strings.TrimSpace(resp.Header.Get("X-Rahban-SHA256")))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil || len(data) < 256<<10 {
+		return fmt.Errorf("incomplete download for %s", name)
+	}
+	gotSum := sha256.Sum256(data)
+	if wantSHA == "" || hex.EncodeToString(gotSum[:]) != wantSHA {
+		return fmt.Errorf("sha256 verification failed for %s", name)
+	}
+	tmp := dst + ".rahban-tmp"
+	if err := os.WriteFile(tmp, data, 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 var pingTimeRe = regexp.MustCompile(`time=([0-9]+(?:\.[0-9]+)?)`)
