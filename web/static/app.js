@@ -2843,6 +2843,8 @@ document.getElementById("concurrent-tunnel-form")?.addEventListener("submit", as
 
 function openTunnelWizardModal() {
   setWizardTunnelMode("primary");
+  const fgEl = document.getElementById("gt-failover-group");
+  if (fgEl) fgEl.value = "";
   document.getElementById("tunnel-wizard-modal")?.classList.remove("hidden");
   document.body.style.overflow = "hidden";
 }

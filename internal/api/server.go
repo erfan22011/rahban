@@ -2192,22 +2192,38 @@ func (s *Server) handleApplyGlobalTunnel(w http.ResponseWriter, r *http.Request,
 	reqIface := strings.TrimSpace(in.InterfaceName)
 	reqSrc := strings.TrimSpace(in.SourceServerID)
 	reqDst := strings.TrimSpace(in.TargetServerID)
+	reqMode := strings.ToLower(strings.TrimSpace(in.TunnelMode))
+	if reqMode != "concurrent" && reqMode != "backup" {
+		reqMode = "primary"
+	}
 	for _, t := range tuns {
 		// Only auto-match Rahban-managed (!t.Discovered) tunnels when interface and explicitly chosen servers ALSO match.
 		// Never hijack a different interface (e.g. gre1) or a different server (e.g. offline Iran1) when creating gre5 on iran2!
 		ifaceMatches := reqIface == "" || strings.EqualFold(t.InterfaceName, reqIface)
 		srvMatches := (reqSrc == "" || t.SourceServerID == reqSrc) && (reqDst == "" || t.TargetServerID == reqDst)
-		shouldPrimary := (in.TunnelID != "" && t.ID == in.TunnelID) || (in.TunnelID == "" && !t.Discovered && t.Type == selectedType && ifaceMatches && srvMatches && t.Status != models.TunnelDown)
+		shouldPrimary := (in.TunnelID != "" && t.ID == in.TunnelID) || (reqMode == "primary" && in.TunnelID == "" && !t.Discovered && t.Type == selectedType && ifaceMatches && srvMatches && t.Status != models.TunnelDown)
 		if shouldPrimary {
 			matchedPrimary = true
 			activeTun = t
 		}
 		changed := false
-		if shouldPrimary && (!t.IsPrimary || t.Disabled) {
-			t.IsPrimary = true
-			t.IsBackup = false
-			t.Disabled = false
-			changed = true
+		if shouldPrimary {
+			wantPri := reqMode == "primary"
+			wantBak := reqMode == "backup"
+			if t.IsPrimary != wantPri || t.IsBackup != wantBak || t.Disabled {
+				t.IsPrimary = wantPri
+				t.IsBackup = wantBak
+				t.Disabled = false
+				changed = true
+			}
+			if fg := strings.TrimSpace(in.FailoverGroup); fg != "" && t.FailoverGroup != fg {
+				t.FailoverGroup = fg
+				changed = true
+			}
+			if in.Priority > 0 && t.Priority != in.Priority {
+				t.Priority = in.Priority
+				changed = true
+			}
 		}
 		if in.TunnelID != "" && t.ID == in.TunnelID {
 			if v := strings.TrimSpace(in.LocalEndpoint); v != "" {
