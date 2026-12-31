@@ -314,7 +314,7 @@ func RecoveryCommandForTunnel(t models.Tunnel) (action string, serviceName strin
 			return "restart_service", svc
 		}
 		if t.InterfaceName != "" {
-			return "restart_service", "rahban-bh-" + strings.TrimPrefix(t.InterfaceName, "bh-") + ".service"
+			return "restart_service", "rahban-bh-" + t.InterfaceName + ".service"
 		}
 		return "restart_service", "backhaul"
 	case models.TunnelRahbanStealth:
