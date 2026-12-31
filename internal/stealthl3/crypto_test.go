@@ -58,60 +58,64 @@ func TestDirectionalSealOpenAndReplayProtection(t *testing.T) {
 	var rw replayWindow
 	payload := []byte{0x11, 0xde, 0xad, 0xbe, 0xef}
 
-	pkt1 := sealPacketWithSeq(ir, 1, 1, payload)
-	kind, got, ok := openPacketWithReplay(eu, pkt1, &rw)
+	pkt1 := sealPacketWithSeq(ir, 1, 1, 1, payload)
+	kind, got, ok := openPacketWithReplay(eu, 1, pkt1, &rw)
 	if !ok || kind != 1 || !bytes.Equal(got, payload) {
 		t.Fatalf("unexpected open result: ok=%v kind=%d got=%x", ok, kind, got)
 	}
+	// Cross-carrier replay/injection (carrier 1 packet fed into carrier 2) MUST be rejected.
+	if _, _, ok := openPacketWithReplay(eu, 2, pkt1, nil); ok {
+		t.Fatal("cross-carrier packet must be rejected by disjoint carrier nonce")
+	}
 	// Self-reflection back to sender MUST be rejected by directional key & prefix.
-	if _, _, ok := openPacketWithReplay(ir, pkt1, nil); ok {
+	if _, _, ok := openPacketWithReplay(ir, 1, pkt1, nil); ok {
 		t.Fatal("reflected packet must be rejected by directional key")
 	}
 	// Exact replay must be rejected.
-	if _, _, ok := openPacketWithReplay(eu, pkt1, &rw); ok {
+	if _, _, ok := openPacketWithReplay(eu, 1, pkt1, &rw); ok {
 		t.Fatal("replayed packet must be rejected")
 	}
 	// Wrong key must be rejected.
-	if _, _, ok := openPacketWithReplay(otherEU, pkt1, nil); ok {
+	if _, _, ok := openPacketWithReplay(otherEU, 1, pkt1, nil); ok {
 		t.Fatal("wrong key must be rejected")
 	}
 	// Tampered magic/AAD must be rejected.
 	badMagic := append([]byte(nil), pkt1...)
 	badMagic[0] ^= 0xff
-	if _, _, ok := openPacketWithReplay(eu, badMagic, nil); ok {
+	if _, _, ok := openPacketWithReplay(eu, 1, badMagic, nil); ok {
 		t.Fatal("tampered magic must be rejected")
 	}
 	// Tampered header seq must be rejected.
 	badSeq := append([]byte(nil), pkt1...)
 	badSeq[11] ^= 0x01
-	if _, _, ok := openPacketWithReplay(eu, badSeq, nil); ok {
+	if _, _, ok := openPacketWithReplay(eu, 1, badSeq, nil); ok {
 		t.Fatal("tampered header seq must be rejected")
 	}
 	// Tampered ciphertext must be rejected.
 	badCT := append([]byte(nil), pkt1...)
 	badCT[len(badCT)-1] ^= 0x01
-	if _, _, ok := openPacketWithReplay(eu, badCT, nil); ok {
+	if _, _, ok := openPacketWithReplay(eu, 1, badCT, nil); ok {
 		t.Fatal("tampered ciphertext must be rejected")
 	}
 	// Sequence 0 must be rejected.
-	pkt0 := sealPacketWithSeq(ir, 1, 0, payload)
-	if _, _, ok := openPacketWithReplay(eu, pkt0, &rw); ok {
+	pkt0 := sealPacketWithSeq(ir, 1, 1, 0, payload)
+	if _, _, ok := openPacketWithReplay(eu, 1, pkt0, &rw); ok {
 		t.Fatal("seq=0 packet must be rejected")
 	}
 	// Jump ahead and verify out-of-order within window vs too-old.
-	pkt100 := sealPacketWithSeq(ir, 1, 100, payload)
-	if _, _, ok := openPacketWithReplay(eu, pkt100, &rw); !ok {
+	pkt100 := sealPacketWithSeq(ir, 1, 1, 100, payload)
+	if _, _, ok := openPacketWithReplay(eu, 1, pkt100, &rw); !ok {
 		t.Fatal("seq=100 should be accepted")
 	}
-	pkt90 := sealPacketWithSeq(ir, 1, 90, payload)
-	if _, _, ok := openPacketWithReplay(eu, pkt90, &rw); !ok {
+	pkt90 := sealPacketWithSeq(ir, 1, 1, 90, payload)
+	if _, _, ok := openPacketWithReplay(eu, 1, pkt90, &rw); !ok {
 		t.Fatal("out-of-order seq=90 within 64-pkt window should be accepted")
 	}
-	if _, _, ok := openPacketWithReplay(eu, pkt90, &rw); ok {
+	if _, _, ok := openPacketWithReplay(eu, 1, pkt90, &rw); ok {
 		t.Fatal("duplicate seq=90 must be rejected")
 	}
-	pkt20 := sealPacketWithSeq(ir, 1, 20, payload)
-	if _, _, ok := openPacketWithReplay(eu, pkt20, &rw); ok {
+	pkt20 := sealPacketWithSeq(ir, 1, 1, 20, payload)
+	if _, _, ok := openPacketWithReplay(eu, 1, pkt20, &rw); ok {
 		t.Fatal("stale seq=20 outside 64-pkt window must be rejected")
 	}
 }

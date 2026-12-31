@@ -642,10 +642,12 @@ WantedBy=multi-user.target
 		if err := os.MkdirAll(pskDir, 0o700); err != nil {
 			return CommandResult{Status: "failed", ErrText: err.Error()}
 		}
+		_ = os.Chmod(pskDir, 0o700)
 		pskPath := filepath.Join(pskDir, "l3-"+idRaw+".psk")
 		if err := os.WriteFile(pskPath, []byte(psk+"\n"), 0o600); err != nil {
 			return CommandResult{Status: "failed", ErrText: err.Error()}
 		}
+		_ = os.Chmod(pskPath, 0o600)
 		args := fmt.Sprintf("-side %s -dir %s -mode %s -tun %s -cidr %s -mtu 1360 -peer4 %s -psk-file %s",
 			side, dirMode, l3Mode, tunIface, tunCIDR, remoteIP, pskPath)
 		unitName := fmt.Sprintf("rahban-stealth-l3-%s.service", idRaw)
@@ -727,10 +729,12 @@ WantedBy=multi-user.target
 		if err := os.MkdirAll(pskDir, 0o700); err != nil {
 			return CommandResult{Status: "failed", ErrText: err.Error()}
 		}
+		_ = os.Chmod(pskDir, 0o700)
 		pskPath := filepath.Join(pskDir, "l4-"+idRaw+".psk")
 		if err := os.WriteFile(pskPath, []byte(psk+"\n"), 0o600); err != nil {
 			return CommandResult{Status: "failed", ErrText: err.Error()}
 		}
+		_ = os.Chmod(pskPath, 0o600)
 		args := fmt.Sprintf("-mode dual -side %s -dir %s -listen :%d -psk-file %s -ip %s -pool %d",
 			side, dirMode, portNum, pskPath, ipMode, poolNum)
 		if target != "" {
@@ -942,8 +946,12 @@ func execOSTunnelDelete(ctx context.Context, p map[string]string) CommandResult 
 			units = []string{"rahban-frps-" + idRaw + ".service", "rahban-frpc-" + idRaw + ".service"}
 		} else if tType == "rahban_stealth_l3" {
 			removeL3PortForwarding(rCtx, iface)
+			_ = os.Remove(filepath.Join("/etc/rahban/stealth", "l3-"+idRaw+".psk"))
+			_ = os.Remove(filepath.Join("/etc/rahban/stealth", "rahban-stealth-l3-"+idRaw+".psk"))
 			units = []string{"rahban-stealth-l3-" + idRaw + ".service"}
 		} else if tType == "rahban_stealth" {
+			_ = os.Remove(filepath.Join("/etc/rahban/stealth", "l4-"+idRaw+".psk"))
+			_ = os.Remove(filepath.Join("/etc/rahban/stealth", "rahban-stealth-"+idRaw+".psk"))
 			units = []string{"rahban-stealth-" + idRaw + ".service"}
 		} else {
 			units = []string{fmt.Sprintf("rahban-%s-%s.service", tType, idRaw)}

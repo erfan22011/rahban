@@ -16,7 +16,11 @@ func loadPSK(pskFlag, pskFile string) string {
 		if err != nil {
 			log.Fatalf("failed to read -psk-file: %v", err)
 		}
-		return strings.TrimSpace(string(b))
+		s := strings.TrimSpace(string(b))
+		for i := range b {
+			b[i] = 0
+		}
+		return s
 	}
 	return strings.TrimSpace(pskFlag)
 }

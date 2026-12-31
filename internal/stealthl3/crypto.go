@@ -86,9 +86,10 @@ func deriveICMPID(psk string) uint16 {
 	return id
 }
 
-func makeL3Nonce(prefix byte, seq uint64) [12]byte {
+func makeL3Nonce(prefix, carrierID byte, seq uint64) [12]byte {
 	var n [12]byte
 	n[0] = prefix
+	n[1] = carrierID
 	binary.BigEndian.PutUint64(n[4:12], seq)
 	return n
 }
@@ -136,10 +137,10 @@ func (rw *replayWindow) accept(seq uint64) bool {
 }
 
 // sealPacketWithSeq encrypts [kind(1)][seq(8)][payload] using the directional
-// AES-256-GCM cipher with a deterministic monotonic nonce [prefix][0,0,0][seq]
-// and the 4-byte HMAC-derived magic as AAD (zero nonce reuse risk).
-func sealPacketWithSeq(da *dirAEAD, kind byte, seq uint64, payload []byte) []byte {
-	nonce := makeL3Nonce(da.txPrefix, seq)
+// AES-256-GCM cipher with a deterministic monotonic nonce [prefix][carrierID][0,0][seq]
+// and the 4-byte HMAC-derived magic as AAD (disjoint nonce space per carrier, zero reuse).
+func sealPacketWithSeq(da *dirAEAD, carrierID, kind byte, seq uint64, payload []byte) []byte {
+	nonce := makeL3Nonce(da.txPrefix, carrierID, seq)
 	plain := make([]byte, 9+len(payload))
 	plain[0] = kind
 	binary.BigEndian.PutUint64(plain[1:9], seq)
@@ -153,9 +154,9 @@ func sealPacketWithSeq(da *dirAEAD, kind byte, seq uint64, payload []byte) []byt
 }
 
 // openPacketWithReplay verifies header magic in constant time, reconstructs the
-// deterministic directional nonce, decrypts & authenticates with AES-256-GCM, and
-// verifies the sequence number against the sliding anti-replay window.
-func openPacketWithReplay(da *dirAEAD, raw []byte, rw *replayWindow) (kind byte, payload []byte, ok bool) {
+// deterministic directional+carrier nonce, decrypts & authenticates with AES-256-GCM,
+// and verifies the sequence number against the sliding anti-replay window.
+func openPacketWithReplay(da *dirAEAD, carrierID byte, raw []byte, rw *replayWindow) (kind byte, payload []byte, ok bool) {
 	if len(raw) < 4+8+da.rxAEAD.Overhead()+9 {
 		return 0, nil, false
 	}
@@ -166,7 +167,7 @@ func openPacketWithReplay(da *dirAEAD, raw []byte, rw *replayWindow) (kind byte,
 	if seq == 0 {
 		return 0, nil, false
 	}
-	nonce := makeL3Nonce(da.rxPrefix, seq)
+	nonce := makeL3Nonce(da.rxPrefix, carrierID, seq)
 	plain, err := da.rxAEAD.Open(nil, nonce[:], raw[12:], da.magic[:])
 	if err != nil || len(plain) < 9 {
 		return 0, nil, false

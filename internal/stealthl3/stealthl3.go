@@ -99,6 +99,7 @@ func icmpChecksum(b []byte) uint16 {
 }
 
 type carrier struct {
+	id        byte   // 1=gre4, 2=icmp4, 3=icmp6 (disjoint AES-GCM nonce space per carrier)
 	name      string // gre4 | gre6 | icmp4 | icmp6
 	sendFn    func(frame []byte) error
 	lastPong  atomic.Int64
@@ -170,13 +171,18 @@ func Run(cfg Config) error {
 	var carriers []*carrier
 	var seqCounter atomic.Uint32
 
+	initSeq := uint64(time.Now().UnixNano())
+	if initSeq == 0 {
+		initSeq = 1
+	}
+
 	// Authenticate direction tag inside AAD so kernel-reflected ICMP Echo Replies are NEVER re-processed (zero loop).
 	var myDir byte = 0x11
 	if side == "eu" {
 		myDir = 0x22
 	}
 	handleIncoming := func(c *carrier, raw []byte) bool {
-		kind, payload, ok := openPacketWithReplay(da, raw, &c.rxReplay)
+		kind, payload, ok := openPacketWithReplay(da, c.id, raw, &c.rxReplay)
 		if !ok || len(payload) < 1 {
 			return false
 		}
@@ -195,7 +201,7 @@ func Run(cfg Config) error {
 			tunWriteMu.Unlock()
 		case pktPing:
 			tagged := append([]byte{myDir}, payload...)
-			pong := sealPacketWithSeq(da, pktPong, c.txSeq.Add(1), tagged)
+			pong := sealPacketWithSeq(da, c.id, pktPong, c.txSeq.Add(1), tagged)
 			_ = c.sendFn(pong)
 		case pktPong:
 			c.lastPong.Store(time.Now().UnixNano())
@@ -240,6 +246,7 @@ func Run(cfg Config) error {
 		} else {
 			peerAddr := &net.IPAddr{IP: net.ParseIP(cfg.PeerIPv4)}
 			c := &carrier{
+				id:   1,
 				name: "gre4",
 				sendFn: func(frame []byte) error {
 					// Standard GRE header with Key bit (0x2000) + experimental ethertype 0x88b5 + 4-byte key
@@ -252,6 +259,7 @@ func Run(cfg Config) error {
 					return werr
 				},
 			}
+			c.txSeq.Store(initSeq)
 			carriers = append(carriers, c)
 			go func() {
 				buf := make([]byte, 4096)
@@ -288,6 +296,7 @@ func Run(cfg Config) error {
 			var lastReqSeq atomic.Uint32
 			icmpType := icmpTypeFor(false)
 			c := &carrier{
+				id:   2,
 				name: "icmp4",
 				sendFn: func(frame []byte) error {
 					id := cfg.ICMPID
@@ -311,6 +320,7 @@ func Run(cfg Config) error {
 				},
 			}
 			carriers = append(carriers, c)
+			c.txSeq.Store(initSeq)
 			go func() {
 				buf := make([]byte, 4096)
 				for {
@@ -344,6 +354,7 @@ func Run(cfg Config) error {
 			peerAddr := &net.IPAddr{IP: net.ParseIP(cfg.PeerIPv6)}
 			icmpType := icmpTypeFor(true)
 			c := &carrier{
+				id:   3,
 				name: "icmp6",
 				sendFn: func(frame []byte) error {
 					seq := uint16(seqCounter.Add(1))
@@ -358,6 +369,7 @@ func Run(cfg Config) error {
 				},
 			}
 			carriers = append(carriers, c)
+			c.txSeq.Store(initSeq)
 			go func() {
 				buf := make([]byte, 4096)
 				for {
@@ -365,7 +377,7 @@ func Run(cfg Config) error {
 					if rerr != nil {
 						return
 					}
-					srcIP := net.ParseIP(src.String())
+					srcIP := net.ParseIP(strings.SplitN(src.String(), "%", 2)[0])
 					peerIP := net.ParseIP(cfg.PeerIPv6)
 					if n < 8 || srcIP == nil || peerIP == nil || !srcIP.Equal(peerIP) {
 						continue
@@ -384,15 +396,6 @@ func Run(cfg Config) error {
 	if len(carriers) == 0 {
 		return errors.New("no carriers could be initialized")
 	}
-	// Seed txSeq from wall-clock nanoseconds so a single-side restart stays monotonic
-	// and never triggers false anti-replay drops on the surviving peer.
-	initSeq := uint64(time.Now().UnixNano())
-	if initSeq == 0 {
-		initSeq = 1
-	}
-	for _, c := range carriers {
-		c.txSeq.Store(initSeq)
-	}
 
 	// 4. Periodic health probe per carrier (1s) + status log (4s)
 	go func() {
@@ -403,7 +406,7 @@ func Run(cfg Config) error {
 			binary.BigEndian.PutUint64(ts[:], uint64(time.Now().UnixNano()))
 			for _, c := range carriers {
 				tagged := append([]byte{myDir}, ts[:]...)
-				ping := sealPacketWithSeq(da, pktPing, c.txSeq.Add(1), tagged)
+				ping := sealPacketWithSeq(da, c.id, pktPing, c.txSeq.Add(1), tagged)
 				c.pingSent.Add(1)
 				_ = c.sendFn(ping)
 			}
@@ -458,7 +461,7 @@ func Run(cfg Config) error {
 			tagged := make([]byte, 1+n)
 			tagged[0] = myDir
 			copy(tagged[1:], buf[:n])
-			frame := sealPacketWithSeq(da, pktData, c.txSeq.Add(1), tagged)
+			frame := sealPacketWithSeq(da, c.id, pktData, c.txSeq.Add(1), tagged)
 			if err := c.sendFn(frame); err == nil {
 				c.txPkts.Add(1)
 				c.txBytes.Add(uint64(n))

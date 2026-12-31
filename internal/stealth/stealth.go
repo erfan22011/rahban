@@ -498,7 +498,7 @@ func (a *aeadConn) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	rLen := int(binary.BigEndian.Uint16(lBuf[:]))
-	if rLen < a.rxAEAD.Overhead() {
+	if rLen <= a.rxAEAD.Overhead() {
 		return 0, errors.New("corrupt stealth record")
 	}
 	rec := make([]byte, rLen)
@@ -742,6 +742,9 @@ func addrFamily(addr string) string {
 
 // RunDual runs a symmetric dual-mode (Direct + Reverse + Auto-Switch) Rahban-Stealth node.
 func RunDual(cfg DualConfig) error {
+	if strings.TrimSpace(cfg.PSK) == "" {
+		return errors.New("psk is required")
+	}
 	if cfg.Pool <= 0 {
 		cfg.Pool = 4
 	}
@@ -823,22 +826,30 @@ func RunDual(cfg DualConfig) error {
 						_ = c.Close()
 						return
 					}
-					defer zeroBytes(shared)
 					serverPubBytes := serverPriv.PublicKey().Bytes()
 					sTag := computeServerAuthTag(cfg.PSK, salt, clientPubBytes, serverPubBytes)
 					var respBuf [64]byte
 					copy(respBuf[0:32], serverPubBytes)
 					copy(respBuf[32:64], sTag)
 					if _, err := c.Write(respBuf[:]); err != nil {
+						zeroBytes(shared)
 						_ = c.Close()
 						return
 					}
 					ac, err := newAEADConnPFS(c, cfg.PSK, shared, salt, false)
+					zeroBytes(shared) // zero immediately, never retain across readLoop lifetime
 					if err != nil {
 						_ = c.Close()
 						return
 					}
 					if _, err := ac.Write([]byte{0x01}); err != nil {
+						_ = c.Close()
+						return
+					}
+					// Require encrypted client-to-server key confirmation before registering in pool
+					// (prevents ClientHello replay from poisoning the active connection pool).
+					var confirm [1]byte
+					if _, err := io.ReadFull(ac, confirm[:]); err != nil || confirm[0] != 0x02 {
 						_ = c.Close()
 						return
 					}
@@ -907,8 +918,8 @@ func RunDual(cfg DualConfig) error {
 			_ = raw.Close()
 			return nil, err
 		}
-		defer zeroBytes(shared)
 		ac, err := newAEADConnPFS(raw, cfg.PSK, shared, salt[:], true)
+		zeroBytes(shared)
 		if err != nil {
 			_ = raw.Close()
 			return nil, err
@@ -917,6 +928,11 @@ func RunDual(cfg DualConfig) error {
 		if _, err := io.ReadFull(ac, ack[:]); err != nil || ack[0] != 0x01 {
 			_ = raw.Close()
 			return nil, errors.New("psk auth rejected")
+		}
+		// Send encrypted key confirmation matching server anti-replay handshake gate.
+		if _, err := ac.Write([]byte{0x02}); err != nil {
+			_ = raw.Close()
+			return nil, err
 		}
 		_ = raw.SetDeadline(time.Time{})
 		dp := poolFor(outboundDir)

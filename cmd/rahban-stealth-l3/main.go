@@ -31,6 +31,9 @@ func main() {
 			log.Fatalf("failed to read -psk-file: %v", err)
 		}
 		secret = strings.TrimSpace(string(b))
+		for i := range b {
+			b[i] = 0
+		}
 	}
 
 	if err := stealthl3.Run(stealthl3.Config{
