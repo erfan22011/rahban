@@ -2,6 +2,9 @@ package core
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -1153,6 +1156,9 @@ func (e *Engine) handleTunnelRecovery(t *models.Tunnel, policy models.RecoveryPo
 	if strings.EqualFold(string(t.Type), "gre") && t.InterfaceName != "" {
 		baseParams["gre_key"] = healing.DeterministicGREKey(t.InterfaceName)
 	}
+	if strings.EqualFold(string(t.Type), "rahban_stealth") || strings.EqualFold(string(t.Type), "rahban_stealth_l3") {
+		baseParams["token"] = e.DeriveStealthPSK(t.ID)
+	}
 	if t.Ports != "" {
 		baseParams["ports"] = t.Ports
 	}
@@ -1397,6 +1403,15 @@ func (e *Engine) Summary() models.DashboardSummary {
 		}
 	}
 	return sum
+}
+
+// DeriveStealthPSK returns a stable, unique 256-bit secret per tunnel derived via HMAC-SHA256
+// from the Core's secret MasterKey. Both endpoints always receive the exact same PSK across
+// creates, updates, sync-all, and self-healing retries — eliminating PSK mismatch races.
+func (e *Engine) DeriveStealthPSK(tunnelID string) string {
+	mac := hmac.New(sha256.New, []byte(e.Cfg.MasterKey))
+	mac.Write([]byte("rahban-stealth-psk-v1:" + strings.TrimSpace(tunnelID)))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 func (e *Engine) BroadcastState() {
