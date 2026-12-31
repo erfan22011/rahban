@@ -2020,9 +2020,8 @@ document.addEventListener("click", (ev) => {
   }
 });
 
-document.addEventListener("submit", async (ev) => {
-  if (!ev.target || ev.target.id !== "tunnel-edit-form") return;
-  ev.preventDefault();
+async function submitTunnelEditForm(ev) {
+  if (ev && ev.preventDefault) ev.preventDefault();
   const id = document.getElementById("te-id").value;
   const msg = document.getElementById("te-msg");
   const modal = document.getElementById("tunnel-edit-modal");
@@ -2072,6 +2071,12 @@ document.addEventListener("submit", async (ev) => {
   } catch (e) {
     msg.textContent = (currentLang === "en" ? "Error: " : "خطا: ") + e.message;
   }
+}
+document.addEventListener("click", (ev) => {
+  if (ev.target && ev.target.id === "btn-save-tun-edit") submitTunnelEditForm(ev);
+});
+document.addEventListener("submit", (ev) => {
+  if (ev.target && ev.target.id === "tunnel-edit-form") submitTunnelEditForm(ev);
 });
 
 async function healTunnel(id) {
