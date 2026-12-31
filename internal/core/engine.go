@@ -64,6 +64,9 @@ type Engine struct {
 	xuiCfg             integrations.XUIConfig
 	lastBackupReportAt time.Time
 	opMu               sync.Mutex // Prevents conflicting concurrent network reconfigurations (split-brain guard)
+	dnsTunMu           sync.Mutex
+	dnsTunFail         map[string]int
+	dnsTunOK           map[string]int
 }
 
 func NewEngine(cfg config.CoreConfig) (*Engine, error) {
@@ -409,6 +412,10 @@ func (e *Engine) EvaluateCluster(ctx context.Context) {
 		}
 	}
 
+	// Exact per-record bound-tunnel DNS failover/failback (supports BOTH Rahban-managed and
+	// read-only discovered external tunnels without ever modifying external tunnel services!).
+	e.evaluateBoundTunnelDNSRecords(ctx, tunnels, servers, settings)
+
 	// Self-heal failed tunnels safely (check authoritative CanAutoHeal on source AND target nodes)
 	srvByID := make(map[string]*models.Server, len(servers))
 	for _, s := range servers {
@@ -528,6 +535,14 @@ func (e *Engine) handleFailover(ctx context.Context, dec failover.Decision, fail
 			if !rec.AutoFailover || rec.PrimaryServerID != failed.ID {
 				continue
 			}
+			// If this DNS record is bound to a specific tunnel, do NOT switch it for an unrelated tunnel outage
+			// unless the primary server itself is offline (stale heartbeat or service unhealthy).
+			serverOffline := (!failed.LastHeartbeat.IsZero() && time.Since(failed.LastHeartbeat) > 90*time.Second) || !failed.Metrics.ServiceHealthy
+			if rec.PreferredTunnel != "" && !serverOffline {
+				if bt := findTunnelByRef(e.Store.ListTunnels(), rec.PreferredTunnel); bt != nil && bt.Status == models.TunnelHealthy {
+					continue
+				}
+			}
 			chosenTarget := e.pickFallbackForRecord(rec, failed.ID, target)
 			acc, ok := e.Store.GetCloudflareAccount(rec.AccountID)
 			if !ok || !acc.Enabled {
@@ -588,6 +603,10 @@ func (e *Engine) handleFailover(ctx context.Context, dec failover.Decision, fail
 			}
 			if rec.PrimaryIP == "" {
 				rec.PrimaryIP = rec.Content
+			}
+			// Idempotent: skip redundant API updates and duplicate logs when already pointing to targetIP.
+			if rec.Content == targetIP {
+				continue
 			}
 			res, err := e.UpdateDNSRecordAny(ctx, acc, rec, targetIP, rec.Proxied, "auto-failover from "+failed.Name)
 			if err != nil {
@@ -1250,4 +1269,126 @@ func (e *Engine) Summary() models.DashboardSummary {
 func (e *Engine) BroadcastState() {
 	e.Hub.Broadcast("summary", e.Summary())
 	e.Hub.Broadcast("topology", tunnel.BuildTopology(e.Store.ListServers(), e.Store.ListTunnels()))
+}
+
+func findTunnelByRef(tunnels []*models.Tunnel, ref string) *models.Tunnel {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil
+	}
+	for _, t := range tunnels {
+		if t.ID == ref || t.InterfaceName == ref || t.Name == ref {
+			return t
+		}
+	}
+	return nil
+}
+
+// evaluateBoundTunnelDNSRecords triggers DNS failover/failback based on the exact
+// tunnel bound to each DNS record (rec.PreferredTunnel). Supports BOTH Rahban-managed
+// tunnels AND discovered external tunnels (strictly read-only — never touches OS services).
+func (e *Engine) evaluateBoundTunnelDNSRecords(ctx context.Context, tunnels []*models.Tunnel, servers []*models.Server, settings models.Settings) {
+	if !settings.Failover.AutoSwitchCloudflare {
+		return
+	}
+	minChecks := settings.Failover.MinIndependentChecks
+	if minChecks < 2 {
+		minChecks = 2
+	}
+	recoveryThr := settings.Failover.RecoveryThreshold
+	if recoveryThr < 2 {
+		recoveryThr = 2
+	}
+	e.dnsTunMu.Lock()
+	if e.dnsTunFail == nil {
+		e.dnsTunFail = make(map[string]int)
+	}
+	if e.dnsTunOK == nil {
+		e.dnsTunOK = make(map[string]int)
+	}
+	e.dnsTunMu.Unlock()
+
+	for _, rec := range e.Store.ListDNSRecords() {
+		if !rec.AutoFailover || strings.TrimSpace(rec.PreferredTunnel) == "" {
+			continue
+		}
+		bt := findTunnelByRef(tunnels, rec.PreferredTunnel)
+		if bt == nil {
+			continue
+		}
+		acc, ok := e.Store.GetCloudflareAccount(rec.AccountID)
+		if !ok || !acc.Enabled {
+			continue
+		}
+		if rec.PrimaryIP == "" {
+			rec.PrimaryIP = rec.Content
+		}
+		if bt.Status == models.TunnelDown {
+			e.dnsTunMu.Lock()
+			e.dnsTunOK[rec.ID] = 0
+			e.dnsTunFail[rec.ID]++
+			cnt := e.dnsTunFail[rec.ID]
+			e.dnsTunMu.Unlock()
+			if cnt < minChecks {
+				continue
+			}
+			targetIP := ""
+			for _, fip := range rec.FallbackIPs {
+				fip = strings.TrimSpace(fip)
+				if fip != "" && fip != rec.PrimaryIP {
+					targetIP = fip
+					break
+				}
+			}
+			if targetIP == "" {
+				// Fall back to a healthy replacement server IP if no explicit FallbackIPs set.
+				if rep := e.Failover.SelectReplacement(rec.PrimaryServerID, servers); rep != nil {
+					targetIP = rep.IP
+				}
+			}
+			if targetIP == "" || rec.Content == targetIP {
+				continue
+			}
+			res, err := e.UpdateDNSRecordAny(ctx, acc, rec, targetIP, rec.Proxied, "bound tunnel down: "+bt.Name)
+			if err != nil {
+				_, _ = e.QueueEncryptedDNSRelay(acc, rec, targetIP, rec.Proxied)
+				continue
+			}
+			_ = e.Store.UpsertDNSRecord(rec)
+			e.RecordEvent(models.Event{
+				Type:     "cloudflare_switch",
+				Severity: "warning",
+				ServerID: rec.PrimaryServerID,
+				TunnelID: bt.ID,
+				Message:  fmt.Sprintf("تعویض خودکار DNS %s: تانل متصل (%s) قطع شد ← %s به %s", rec.Name, bt.Name, res.PreviousContent, res.NewContent),
+				Actor:    "dns-tunnel-monitor",
+			})
+		} else if bt.Status == models.TunnelHealthy && rec.AutoFailback && rec.PrimaryIP != "" && rec.Content != rec.PrimaryIP {
+			e.dnsTunMu.Lock()
+			e.dnsTunFail[rec.ID] = 0
+			e.dnsTunOK[rec.ID]++
+			cnt := e.dnsTunOK[rec.ID]
+			e.dnsTunMu.Unlock()
+			if cnt < recoveryThr {
+				continue
+			}
+			res, err := e.UpdateDNSRecordAny(ctx, acc, rec, rec.PrimaryIP, rec.Proxied, "bound tunnel recovered: "+bt.Name)
+			if err != nil {
+				continue
+			}
+			_ = e.Store.UpsertDNSRecord(rec)
+			e.RecordEvent(models.Event{
+				Type:     "cloudflare_failback",
+				Severity: "info",
+				ServerID: rec.PrimaryServerID,
+				TunnelID: bt.ID,
+				Message:  fmt.Sprintf("بازگشت خودکار DNS %s: تانل متصل (%s) سالم شد ← %s به %s", rec.Name, bt.Name, res.PreviousContent, res.NewContent),
+				Actor:    "dns-tunnel-monitor",
+			})
+		} else if bt.Status == models.TunnelHealthy {
+			e.dnsTunMu.Lock()
+			e.dnsTunFail[rec.ID] = 0
+			e.dnsTunMu.Unlock()
+		}
+	}
 }

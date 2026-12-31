@@ -554,7 +554,7 @@
                   <input name="name" id="cf-rec-name" dir="ltr" placeholder="edge.example.com" required />
                 </div>
               </div>
-              <div class="grid-3" style="gap:10px;">
+              <div class="grid-2" style="gap:10px;">
                 <div class="field-group">
                   <label>IP اصلی فعلی (Primary IP)</label>
                   <input name="content" id="cf-rec-content" dir="ltr" placeholder="198.51.100.10" required />
@@ -562,6 +562,12 @@
                 <div class="field-group">
                   <label>سرور اصلی (Primary Server)</label>
                   <select name="primary_server_id" id="cf-rec-primary"></select>
+                </div>
+                <div class="field-group">
+                  <label>تانل متصل (اختیاری — شامل تانل‌های راهبان و خارجی)</label>
+                  <select name="preferred_tunnel" id="cf-rec-tunnel">
+                    <option value="">همه تانل‌های سرور (فقط با قطع کامل سرور تعویض شود)</option>
+                  </select>
                 </div>
                 <div class="field-group">
                   <label>وزن Failover (۱ تا ۱۰۰)</label>
@@ -984,6 +990,6 @@
       </div>
     </div>
   </div>
-  <script src="app.js?v=20261231v50"></script>
+  <script src="app.js?v=20261231v51"></script>
 </body>
 </html>

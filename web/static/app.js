@@ -1721,6 +1721,32 @@ function renderTopology(topo) {
 let lastCFRemoteRecords = [];
 let autoFetchedCFAccountID = "";
 let selectedCFRemoteID = "";
+let lastAllTunnelsCache = [];
+
+async function syncCFTunnelOptions() {
+  const tunSel = document.getElementById("cf-rec-tunnel");
+  if (!tunSel) return;
+  try {
+    const all = await api("/api/v1/tunnels?include_discovered=1");
+    lastAllTunnelsCache = Array.isArray(all) ? all : [];
+  } catch { /* keep previous cache */ }
+  const prev = tunSel.value;
+  const priSrvID = document.getElementById("cf-rec-primary")?.value || "";
+  const srvMap = Object.fromEntries((lastServersCache || []).map((s) => [s.id, s.name]));
+  const filtered = lastAllTunnelsCache.filter((t) => {
+    if (!priSrvID) return true;
+    return t.source_server_id === priSrvID || t.target_server_id === priSrvID;
+  });
+  const baseOpt = `<option value="">${currentLang === "en" ? "All server tunnels (switch only when server offline)" : "همه تانل‌های سرور (فقط با قطع کامل سرور تعویض شود)"}</option>`;
+  const opts = filtered.map((t) => {
+    const tag = t.discovered ? (currentLang === "en" ? "[External]" : "[خارجی/فقط‌خواندنی]") : (currentLang === "en" ? "[Rahban]" : "[راهبان]");
+    const st = t.status === "healthy" ? "●" : "○";
+    const srvLbl = srvMap[t.source_server_id] ? ` — ${srvMap[t.source_server_id]}` : "";
+    return `<option value="${esc(t.id)}">${st} ${tag} ${esc(t.name)} (${esc(t.type)})${esc(srvLbl)}</option>`;
+  }).join("");
+  tunSel.innerHTML = baseOpt + opts;
+  if (prev && [...tunSel.options].some((o) => o.value === prev)) tunSel.value = prev;
+}
 
 function addCFFallbackIPRow(val = "") {
   const box = document.getElementById("cf-fallback-ips-list");
@@ -1842,6 +1868,7 @@ function renderCloudflare(accs, recs) {
     autoFetchedCFAccountID = activeAccID;
     fetchRemoteDNSRecords();
   }
+  syncCFTunnelOptions();
 
   if (!accs.length) {
     cfAccBox.innerHTML = `
@@ -1875,11 +1902,14 @@ function renderCloudflare(accs, recs) {
         ? r.fallback_ips.map((ip) => `<code>${esc(ip)}</code>`).join(" , ")
         : "—";
       const priIP = r.primary_ip ? `<code>${esc(r.primary_ip)}</code>` : `<code>${esc(r.content)}</code>`;
+      const boundTun = r.preferred_tunnel
+        ? (lastAllTunnelsCache.find((t) => t.id === r.preferred_tunnel || t.interface_name === r.preferred_tunnel)?.name || r.preferred_tunnel)
+        : (currentLang === "en" ? "All / Server" : "همه تانل‌های سرور");
       return `
       <div class="cf-rec">
         <div><strong>${esc(r.name)}</strong> (${esc(r.type)}) → <code dir="ltr">${esc(r.content)}</code> ${r.simulated ? '<span class="pill pill-warn">Dry-Run</span>' : ''} ${r.weight ? `<span class="pill pill-info ltr-num">W:${esc(r.weight)}</span>` : ''}</div>
         <div class="muted" style="font-size:12px;">IP اصلی: ${priIP} • جایگزین‌ها: ${fbs}</div>
-        <div class="muted" style="font-size:11px;">Previous: ${esc(r.previous_content || "—")} • Proxy: ${r.proxied ? "ON" : "OFF"} • Failover: ${r.auto_failover ? "ON" : "OFF"} • Failback: ${r.auto_failback ? "ON" : "OFF"}</div>
+        <div class="muted" style="font-size:11px;">تانل متصل: <strong>${esc(boundTun)}</strong> • Proxy: ${r.proxied ? "ON" : "OFF"} • Failover: ${r.auto_failover ? "ON" : "OFF"} • Failback: ${r.auto_failback ? "ON" : "OFF"}</div>
         <div class="cf-rec-actions">
           <button class="btn btn-sm btn-primary" data-action="switch-dns" data-id="${esc(r.id)}">${currentLang === "en" ? "Switch IP" : "تعویض IP رکورد"}</button>
           <button class="btn btn-sm" data-action="rollback-dns" data-id="${esc(r.id)}">Rollback</button>
@@ -2620,6 +2650,7 @@ async function addCFRecord(ev) {
         fallback_ips: fallbackIPs,
         weight: w > 0 ? w : 100,
         primary_server_id: String(f.get("primary_server_id") || "").trim(),
+        preferred_tunnel: String(f.get("preferred_tunnel") || "").trim(),
         preserve_ports: true,
         proxied: f.get("proxied") === "on",
         auto_failover: f.get("auto_failover") === "on",
@@ -3288,6 +3319,7 @@ function syncDNSProviderUI() {
   }
 }
 document.getElementById("cf-acc-provider")?.addEventListener("change", syncDNSProviderUI);
+document.getElementById("cf-rec-primary")?.addEventListener("change", syncCFTunnelOptions);
 document.getElementById("btn-cf-add-fb-ip")?.addEventListener("click", () => addCFFallbackIPRow(""));
 document.getElementById("btn-cf-fetch-remote")?.addEventListener("click", () => { autoFetchedCFAccountID = ""; fetchRemoteDNSRecords(); });
 document.getElementById("cf-rec-account-picker")?.addEventListener("change", (ev) => {

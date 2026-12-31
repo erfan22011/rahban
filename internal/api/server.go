@@ -765,8 +765,10 @@ func (s *Server) handleRecoverServer(w http.ResponseWriter, r *http.Request, p s
 	})
 }
 
-func (s *Server) handleListTunnels(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
-	showDiscovered := s.engine.Store.GetSettings().DiscoverExternalTunnels
+func (s *Server) handleListTunnels(w http.ResponseWriter, r *http.Request, _ security.Principal) {
+	showDiscovered := s.engine.Store.GetSettings().DiscoverExternalTunnels ||
+		r.URL.Query().Get("include_discovered") == "1" ||
+		r.URL.Query().Get("include_discovered") == "true"
 	all := s.engine.Store.ListTunnels()
 	tuns := make([]*models.Tunnel, 0, len(all))
 	for _, t := range all {
