@@ -3026,7 +3026,7 @@ async function loadSSLStatus() {
   try {
     const st = await api("/api/v1/ssl/status");
     if (st && (st.domain || st.message)) {
-      el.textContent = `${st.domain || "—"} (${st.mode || "tls"}) — ${st.message || (st.enabled ? "فعال" : "غیرفعال")}`;
+      el.textContent = `${st.domain || "—"} (${st.mode || "tls"}) — ${st.message || (st.active ? "فعال" : "غیرفعال")}`;
     } else {
       el.textContent = "گواهی فعال بارگذاری نشد.";
     }
