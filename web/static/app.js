@@ -39,9 +39,12 @@ function rbDialog(message, opts = {}) {
       resolve(val);
     };
     const onKey = (ev) => {
-      if (ev.key === "Escape") done(opts.isPrompt ? null : false);
-      else if (ev.key === "Enter") {
+      if (ev.key === "Escape") {
+        ev.stopPropagation();
+        done(opts.isPrompt ? null : false);
+      } else if (ev.key === "Enter") {
         ev.preventDefault();
+        ev.stopPropagation();
         done(opts.isPrompt ? (inpEl?.value ?? "").trim() : true);
       }
     };

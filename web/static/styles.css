@@ -1073,7 +1073,7 @@ body {
     flex-direction: column;
     min-height: 100dvh;
     width: 100%;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
   .sidebar {
     width: 100% !important;
@@ -1088,7 +1088,13 @@ body {
     backdrop-filter: blur(14px);
   }
   .sidebar-footer {
-    display: none !important;
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-top: 6px !important;
   }
   .brand {
     padding: 0 2px 6px !important;
@@ -1178,8 +1184,8 @@ body {
   .kpi-card {
     padding: 10px !important;
   }
-  .kpi-val {
-    font-size: 16px !important;
+  .kpi-val, .kpi-value {
+    font-size: 17px !important;
   }
   .form-row {
     flex-direction: column;
@@ -1211,12 +1217,18 @@ body {
     flex-wrap: wrap;
     justify-content: flex-start;
   }
+  .rahban-modal-backdrop {
+    padding: 10px !important;
+  }
   .rahban-modal, .rahban-modal-card, .modal-card {
     width: calc(100vw - 20px) !important;
     max-width: calc(100vw - 20px) !important;
     max-height: 90dvh !important;
     overflow-y: auto !important;
     margin: 10px auto !important;
+  }
+  #rb-dialog-modal > .rahban-modal {
+    max-width: 440px !important;
   }
   .rahban-modal-body {
     padding: 12px !important;
@@ -1225,7 +1237,7 @@ body {
     flex-wrap: wrap;
     align-items: flex-start !important;
   }
-  .btn, button.btn, input, select {
+  .btn, button.btn, input:not([type="checkbox"]):not([type="radio"]), select {
     min-height: 38px;
   }
   .btn-sm {
