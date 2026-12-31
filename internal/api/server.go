@@ -969,7 +969,7 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 		baseParams["dir"] = dirMode
 		baseParams["ip_version"] = ipVer
 		baseParams["pool"] = strconv.Itoa(poolN)
-		baseParams["token"] = security.RandomToken(16)
+		baseParams["token"] = security.RandomToken(32)
 		if tLowG == "rahban_stealth" && t.TunnelPort <= 0 {
 			baseParams["tunnel_port"] = "24443"
 		}

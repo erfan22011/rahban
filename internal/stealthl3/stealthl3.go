@@ -3,11 +3,6 @@
 package stealthl3
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -89,54 +84,6 @@ func setupTunAddr(name, cidr string, mtu int) error {
 	return nil
 }
 
-func deriveAEAD(psk string) (cipher.AEAD, [4]byte, error) {
-	h := sha256.Sum256([]byte("rahban-stealth-l3:" + psk))
-	blk, err := aes.NewCipher(h[:])
-	if err != nil {
-		return nil, [4]byte{}, err
-	}
-	aead, err := cipher.NewGCM(blk)
-	if err != nil {
-		return nil, [4]byte{}, err
-	}
-	mac := hmac.New(sha256.New, h[:])
-	mac.Write([]byte("magic"))
-	sum := mac.Sum(nil)
-	var magic [4]byte
-	copy(magic[:], sum[:4])
-	return aead, magic, nil
-}
-
-func sealPacket(aead cipher.AEAD, magic [4]byte, kind byte, payload []byte) []byte {
-	ns := aead.NonceSize()
-	nonce := make([]byte, ns)
-	_, _ = rand.Read(nonce)
-	plain := make([]byte, 1+len(payload))
-	plain[0] = kind
-	copy(plain[1:], payload)
-	ct := aead.Seal(nil, nonce, plain, magic[:])
-	out := make([]byte, 4+ns+len(ct))
-	copy(out[0:4], magic[:])
-	copy(out[4:4+ns], nonce)
-	copy(out[4+ns:], ct)
-	return out
-}
-
-func openPacket(aead cipher.AEAD, magic [4]byte, raw []byte) (kind byte, payload []byte, ok bool) {
-	ns := aead.NonceSize()
-	if len(raw) < 4+ns+aead.Overhead()+1 {
-		return 0, nil, false
-	}
-	if raw[0] != magic[0] || raw[1] != magic[1] || raw[2] != magic[2] || raw[3] != magic[3] {
-		return 0, nil, false
-	}
-	plain, err := aead.Open(nil, raw[4:4+ns], raw[4+ns:], magic[:])
-	if err != nil || len(plain) < 1 {
-		return 0, nil, false
-	}
-	return plain[0], plain[1:], true
-}
-
 func icmpChecksum(b []byte) uint16 {
 	var sum uint32
 	for i := 0; i+1 < len(b); i += 2 {
@@ -162,6 +109,8 @@ type carrier struct {
 	rxBytes   atomic.Uint64
 	pingSent  atomic.Uint64
 	pingAcked atomic.Uint64
+	txSeq     atomic.Uint64
+	rxReplay  replayWindow
 }
 
 func (c *carrier) alive() bool {
@@ -184,10 +133,10 @@ func Run(cfg Config) error {
 		cfg.MTU = 1320
 	}
 	if cfg.GREKey == 0 {
-		cfg.GREKey = 0x52483333
+		cfg.GREKey = deriveGREKey(cfg.PSK)
 	}
 	if cfg.ICMPID == 0 {
-		cfg.ICMPID = 0x5248
+		cfg.ICMPID = deriveICMPID(cfg.PSK)
 	}
 	mode := strings.ToLower(cfg.Mode)
 	if mode != "gre" && mode != "icmp" && mode != "both" {
@@ -227,7 +176,7 @@ func Run(cfg Config) error {
 		myDir = 0x22
 	}
 	handleIncoming := func(c *carrier, raw []byte) {
-		kind, payload, ok := openPacket(aead, magic, raw)
+		kind, payload, ok := openPacketWithReplay(aead, magic, raw, &c.rxReplay)
 		if !ok || len(payload) < 1 {
 			return
 		}
@@ -246,7 +195,7 @@ func Run(cfg Config) error {
 			tunWriteMu.Unlock()
 		case pktPing:
 			tagged := append([]byte{myDir}, payload...)
-			pong := sealPacket(aead, magic, pktPong, tagged)
+			pong := sealPacketWithSeq(aead, magic, pktPong, c.txSeq.Add(1), tagged)
 			_ = c.sendFn(pong)
 		case pktPong:
 			c.lastPong.Store(time.Now().UnixNano())
@@ -442,7 +391,7 @@ func Run(cfg Config) error {
 			binary.BigEndian.PutUint64(ts[:], uint64(time.Now().UnixNano()))
 			for _, c := range carriers {
 				tagged := append([]byte{myDir}, ts[:]...)
-				ping := sealPacket(aead, magic, pktPing, tagged)
+				ping := sealPacketWithSeq(aead, magic, pktPing, c.txSeq.Add(1), tagged)
 				c.pingSent.Add(1)
 				_ = c.sendFn(ping)
 			}
@@ -497,7 +446,7 @@ func Run(cfg Config) error {
 			tagged := make([]byte, 1+n)
 			tagged[0] = myDir
 			copy(tagged[1:], buf[:n])
-			frame := sealPacket(aead, magic, pktData, tagged)
+			frame := sealPacketWithSeq(aead, magic, pktData, c.txSeq.Add(1), tagged)
 			if err := c.sendFn(frame); err == nil {
 				c.txPkts.Add(1)
 				c.txBytes.Add(uint64(n))

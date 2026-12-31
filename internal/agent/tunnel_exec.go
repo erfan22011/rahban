@@ -629,7 +629,7 @@ WantedBy=multi-user.target
 		}
 		psk := strings.TrimSpace(p["token"])
 		if psk == "" {
-			psk = "rahban-stealth-l3-" + idRaw
+			return CommandResult{Status: "failed", ErrText: "security: missing random PSK token for rahban_stealth_l3"}
 		}
 		tunIface := iface
 		if !safeIfaceRe.MatchString(tunIface) {
@@ -709,7 +709,7 @@ WantedBy=multi-user.target
 		}
 		psk := strings.TrimSpace(p["token"])
 		if psk == "" {
-			psk = "rahban-stealth-" + idRaw
+			return CommandResult{Status: "failed", ErrText: "security: missing random PSK token for rahban_stealth"}
 		}
 		target := ""
 		if ip := net.ParseIP(remoteIP); ip != nil {
