@@ -758,15 +758,18 @@
       <div class="rahban-modal-body">
         <div class="modal-tab-panel active" id="tw-panel-new">
           <form id="global-tunnel-form" class="stack-form">
-            <input type="hidden" name="tunnel_mode" id="gt-mode" value="primary" />
-            <div class="field-group" style="margin-bottom:10px;">
-              <label>حالت ساخت تانل</label>
-              <div class="modal-tabs" id="gt-mode-tabs" style="margin-bottom:4px;">
-                <button class="modal-tab active" type="button" data-gt-mode="primary">تانل اصلی (پیش‌فرض)</button>
-                <button class="modal-tab" type="button" data-gt-mode="concurrent">تانل همزمان (پورت مشترک)</button>
-                <button class="modal-tab" type="button" data-gt-mode="backup">تانل پشتیبان (Standby)</button>
+            <div class="grid-2" style="margin-bottom:8px;">
+              <div class="field-group">
+                <label>حالت ساخت تانل</label>
+                <select name="tunnel_mode" id="gt-mode">
+                  <option value="primary" selected>تانل اصلی (پیش‌فرض)</option>
+                  <option value="concurrent">تانل همزمان (پورت مشترک)</option>
+                  <option value="backup">تانل پشتیبان (Standby)</option>
+                </select>
               </div>
-              <p class="muted" id="gt-mode-hint" style="margin:4px 0 0;font-size:12px;">حالت پیش‌فرض: ساخت تانل اصلی بین دو سرور انتخاب‌شده.</p>
+              <div class="field-group" style="justify-content:flex-end;">
+                <p class="muted" id="gt-mode-hint" style="margin:0 0 8px;font-size:12px;">حالت پیش‌فرض: ساخت تانل اصلی بین دو سرور انتخاب‌شده.</p>
+              </div>
             </div>
             <div class="grid-2 hidden" id="gt-mode-extra" style="margin-bottom:8px;">
               <div class="field-group">
@@ -917,6 +920,6 @@
       </div>
     </div>
   </div>
-  <script src="app.js?v=20261231v41"></script>
+  <script src="app.js?v=20261231v42"></script>
 </body>
 </html>

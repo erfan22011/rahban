@@ -1240,11 +1240,8 @@ function buildGlobalTunnelPayload(dryRun) {
 
 function setWizardTunnelMode(mode) {
   const m = (mode === "concurrent" || mode === "backup") ? mode : "primary";
-  const hidden = document.getElementById("gt-mode");
-  if (hidden) hidden.value = m;
-  document.querySelectorAll("#gt-mode-tabs [data-gt-mode]").forEach((b) => {
-    b.classList.toggle("active", b.getAttribute("data-gt-mode") === m);
-  });
+  const sel = document.getElementById("gt-mode");
+  if (sel && sel.value !== m) sel.value = m;
   const extra = document.getElementById("gt-mode-extra");
   const hint = document.getElementById("gt-mode-hint");
   const prioEl = document.getElementById("gt-priority");
@@ -1258,8 +1255,8 @@ function setWizardTunnelMode(mode) {
         : "حالت پیش‌فرض: ساخت تانل اصلی بین دو سرور انتخاب‌شده.";
   }
 }
-document.querySelectorAll("#gt-mode-tabs [data-gt-mode]").forEach((btn) => {
-  btn.addEventListener("click", () => setWizardTunnelMode(btn.getAttribute("data-gt-mode")));
+document.getElementById("gt-mode")?.addEventListener("change", (ev) => {
+  setWizardTunnelMode(ev.target.value);
 });
 
 async function testGlobalTunnel() {
