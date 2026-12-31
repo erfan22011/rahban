@@ -2112,6 +2112,12 @@ async function openEditTunnel(id) {
   document.getElementById("te-id").value = t.id || "";
   document.getElementById("te-name").value = t.name || "";
   document.getElementById("te-iface").value = t.interface_name || "";
+  const srvs = lastServersCache || [];
+  const srvOpts = srvs.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.ip)})</option>`).join("");
+  const teSrc = document.getElementById("te-src-server");
+  const teDst = document.getElementById("te-dst-server");
+  if (teSrc) { teSrc.innerHTML = srvOpts; teSrc.value = t.source_server_id || ""; }
+  if (teDst) { teDst.innerHTML = srvOpts; teDst.value = t.target_server_id || ""; }
   document.getElementById("te-tun-port").value = t.tunnel_port || "";
   document.getElementById("te-ports").value = t.ports || "";
   document.getElementById("te-group").value = t.failover_group || "";
@@ -2176,6 +2182,8 @@ async function submitTunnelEditForm(ev) {
   const payload = {
     name: document.getElementById("te-name").value.trim(),
     type: newType,
+    source_server_id: document.getElementById("te-src-server")?.value || undefined,
+    target_server_id: document.getElementById("te-dst-server")?.value || undefined,
     interface_name: document.getElementById("te-iface").value.trim(),
     tunnel_port: Number(document.getElementById("te-tun-port").value || 0),
     ports: document.getElementById("te-ports").value.trim(),
