@@ -1286,8 +1286,12 @@ body {
     cursor: pointer;
     flex: 0 0 auto;
   }
+  body.mobile-drawer-open {
+    overflow: hidden;
+  }
   .sidebar .brand {
     padding: 0 2px 10px !important;
+    margin-bottom: 0 !important;
     border-bottom: 1px solid var(--border) !important;
     display: flex !important;
     align-items: center !important;
@@ -1353,6 +1357,7 @@ body {
   }
   label {
     max-width: 100% !important;
+    min-width: 0;
     word-wrap: break-word;
   }
   .topbar {

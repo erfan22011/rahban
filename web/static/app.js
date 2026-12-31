@@ -31,9 +31,9 @@ function rbDialog(message, opts = {}) {
     }
     const done = (val) => {
       modal.classList.add("hidden");
-      okBtn.onclick = null;
-      cancelBtn.onclick = null;
-      closeBtn.onclick = null;
+      if (okBtn) okBtn.onclick = null;
+      if (cancelBtn) cancelBtn.onclick = null;
+      if (closeBtn) closeBtn.onclick = null;
       modal.onclick = null;
       document.removeEventListener("keydown", onKey);
       resolve(val);
@@ -48,9 +48,9 @@ function rbDialog(message, opts = {}) {
         done(opts.isPrompt ? (inpEl?.value ?? "").trim() : true);
       }
     };
-    okBtn.onclick = () => done(opts.isPrompt ? (inpEl?.value ?? "").trim() : true);
-    cancelBtn.onclick = () => done(opts.isPrompt ? null : false);
-    closeBtn.onclick = () => done(opts.isPrompt ? null : false);
+    if (okBtn) okBtn.onclick = () => done(opts.isPrompt ? (inpEl?.value ?? "").trim() : true);
+    if (cancelBtn) cancelBtn.onclick = () => done(opts.isPrompt ? null : false);
+    if (closeBtn) closeBtn.onclick = () => done(opts.isPrompt ? null : false);
     modal.onclick = (ev) => { if (ev.target === modal) done(opts.isPrompt ? null : false); };
     document.addEventListener("keydown", onKey);
     modal.classList.remove("hidden");
@@ -3087,6 +3087,7 @@ async function connectWS() {
     };
     ws.onerror = () => {
       _wsConnecting = false;
+      setLiveDot(false);
     };
   } catch {
     _wsConnecting = false;
@@ -3480,10 +3481,16 @@ document.getElementById("btn-close-commands-modal")?.addEventListener("click", c
 document.getElementById("agent-commands-modal")?.addEventListener("click", (ev) => {
   if (ev.target && ev.target.id === "agent-commands-modal") closeCommandsModal();
 });
+// === Mobile Slide-Out Drawer (<=900px only; desktop untouched) ===
+const _mobileMQ = window.matchMedia("(max-width: 900px)");
+function closeMobileDrawer() {
+  document.body.classList.remove("mobile-drawer-open");
+}
 document.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape") return;
   const selSheet = document.getElementById("rb-select-sheet");
   if (selSheet && !selSheet.classList.contains("hidden")) {
+    ev.stopImmediatePropagation();
     closeSelectSheet();
     return;
   }
@@ -3492,33 +3499,25 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   if (document.body.classList.contains("mobile-drawer-open")) {
+    ev.stopImmediatePropagation();
     closeMobileDrawer();
     return;
   }
   closeTunnelWizardModal(); closeCommandsModal(); closeTunnelEditModal(); closeRecordsModal();
 });
-
-// === Mobile Slide-Out Drawer (<=900px only; desktop untouched) ===
-function openMobileDrawer() {
-  document.body.classList.add("mobile-drawer-open");
-}
-function closeMobileDrawer() {
-  document.body.classList.remove("mobile-drawer-open");
-}
 document.getElementById("btn-mobile-menu")?.addEventListener("click", () => {
   document.body.classList.toggle("mobile-drawer-open");
 });
 document.getElementById("btn-mobile-close")?.addEventListener("click", closeMobileDrawer);
 document.getElementById("mobile-nav-backdrop")?.addEventListener("click", closeMobileDrawer);
 document.getElementById("nav")?.addEventListener("click", (ev) => {
-  if (ev.target && ev.target.closest("button") && window.matchMedia("(max-width: 900px)").matches) {
+  if (ev.target && ev.target.closest("button") && _mobileMQ.matches) {
     closeMobileDrawer();
   }
 });
 
 // === Custom Glassmorphic Mobile Select Bottom Sheet (replaces native OS picker on <=900px) ===
 let _activeSelectEl = null;
-const _mobileMQ = window.matchMedia("(max-width: 900px)");
 function getSelectSheetLabel(sel) {
   if (sel.id) {
     const lbl = document.querySelector(`label[for="${CSS.escape(sel.id)}"]`);
@@ -3552,9 +3551,10 @@ function openSelectSheet(sel) {
   for (const opt of opts) {
     const btn = document.createElement("button");
     btn.type = "button";
-    const isActive = opt.value === sel.value && opt.selected;
+    const isActive = opt.selected;
+    const isDisabled = opt.matches ? opt.matches(":disabled") : !!opt.disabled;
     btn.className = "rb-select-option" + (isActive ? " active" : "");
-    btn.disabled = !!opt.disabled;
+    btn.disabled = isDisabled;
     const labelSpan = document.createElement("span");
     labelSpan.textContent = opt.textContent || opt.label || opt.value;
     labelSpan.style.minWidth = "0";
@@ -3568,7 +3568,7 @@ function openSelectSheet(sel) {
       activeBtn = btn;
     }
     btn.addEventListener("click", () => {
-      if (opt.disabled) return;
+      if (isDisabled) return;
       const target = _activeSelectEl;
       closeSelectSheet();
       if (target && target.value !== opt.value) {
@@ -3602,6 +3602,15 @@ document.addEventListener("click", (ev) => {
   ev.preventDefault();
   ev.stopPropagation();
   sel.blur();
+  openSelectSheet(sel);
+}, true);
+document.addEventListener("keydown", (ev) => {
+  if (!_mobileMQ.matches) return;
+  if (ev.key !== "Enter" && ev.key !== " " && ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+  const sel = ev.target && ev.target.closest ? ev.target.closest("select") : null;
+  if (!sel || sel.disabled || sel.multiple || sel.size > 1) return;
+  ev.preventDefault();
+  ev.stopPropagation();
   openSelectSheet(sel);
 }, true);
 document.getElementById("btn-probe-matrix")?.addEventListener("click", runProbeMatrix);
