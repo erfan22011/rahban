@@ -2491,12 +2491,39 @@ func (s *Server) handleDetectXUI(w http.ResponseWriter, _ *http.Request, _ secur
 }
 
 func (s *Server) handleXUIInbounds(w http.ResponseWriter, r *http.Request, _ security.Principal) {
-	inbounds, err := s.engine.XUI.FetchInbounds(r.Context(), s.engine.GetXUIConfig())
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+	cfg := s.engine.GetXUIConfig()
+	if !cfg.Enabled {
+		writeJSON(w, http.StatusOK, []models.XUIInboundStat{})
 		return
 	}
-	writeJSON(w, http.StatusOK, inbounds)
+	// Primary passwordless mode: aggregate read-only SQLite inbound stats pushed by every enrolled Agent.
+	var agg []models.XUIInboundStat
+	for _, srv := range s.engine.Store.ListServers() {
+		if len(srv.XUIInbounds) == 0 {
+			continue
+		}
+		for _, inb := range srv.XUIInbounds {
+			inb.ServerID = srv.ID
+			inb.ServerName = srv.Name
+			inb.ServerIP = srv.IP
+			agg = append(agg, inb)
+		}
+	}
+	if len(agg) > 0 {
+		writeJSON(w, http.StatusOK, agg)
+		return
+	}
+	// Fallback: legacy HTTP API only if operator explicitly filled BaseURL.
+	if strings.TrimSpace(cfg.BaseURL) != "" {
+		inbounds, err := s.engine.XUI.FetchInbounds(r.Context(), cfg)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, inbounds)
+		return
+	}
+	writeJSON(w, http.StatusOK, []models.XUIInboundStat{})
 }
 
 func (s *Server) handleTopology(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
@@ -3470,10 +3497,11 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	certCN := r.TLS.VerifiedChains[0][0].Subject.CommonName
 	var in struct {
-		ServerID   string                `json:"server_id"`
-		Metrics    models.ServerMetrics  `json:"metrics"`
-		Interfaces []models.NetInterface `json:"interfaces"`
-		Tunnels    []models.Tunnel       `json:"tunnels"`
+		ServerID    string                  `json:"server_id"`
+		Metrics     models.ServerMetrics    `json:"metrics"`
+		Interfaces  []models.NetInterface   `json:"interfaces"`
+		Tunnels     []models.Tunnel         `json:"tunnels"`
+		XUIInbounds []models.XUIInboundStat `json:"xui_inbounds,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
@@ -3499,6 +3527,12 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 	srv.Metrics = in.Metrics
 	srv.Interfaces = in.Interfaces
 	srv.LastHeartbeat = time.Now().UTC()
+	xuiEnabled := s.engine.GetXUIConfig().Enabled
+	if xuiEnabled {
+		srv.XUIInbounds = in.XUIInbounds
+	} else {
+		srv.XUIInbounds = nil
+	}
 	if srv.SSHPort == 0 {
 		srv.SSHPort = 22
 	}
@@ -3616,8 +3650,9 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		cmds = s.engine.Store.ClaimPendingCommands(in.ServerID)
 	}
 	reply := map[string]any{
-		"status":   "ok",
-		"commands": cmds,
+		"status":              "ok",
+		"commands":            cmds,
+		"xui_monitor_enabled": xuiEnabled,
 	}
 	if sum := currentAgentBinarySHA256(); sum != "" {
 		reply["agent_sha256"] = sum
@@ -3958,36 +3993,123 @@ func (s *Server) handleOptimizeStatus(w http.ResponseWriter, r *http.Request, _ 
 
 func (s *Server) handleOptimizeApply(w http.ResponseWriter, r *http.Request, p security.Principal) {
 	var in struct {
-		Profile string `json:"profile"`
+		Profile  string `json:"profile"`
+		ServerID string `json:"server_id"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON payload"})
 		return
 	}
+	target := strings.TrimSpace(in.ServerID)
+	queued := 0
+	var targets []string
+	if target == "" || target == "all" {
+		for _, srv := range s.engine.Store.ListServers() {
+			if srv.MembershipState == models.MembershipRevoked || srv.MembershipState == models.MembershipRemoved {
+				continue
+			}
+			if !srv.LastHeartbeat.IsZero() && time.Since(srv.LastHeartbeat) < 90*time.Second {
+				targets = append(targets, srv.ID)
+			}
+		}
+	} else {
+		targets = append(targets, target)
+	}
+	for _, sid := range targets {
+		cmd := &models.AgentCommand{
+			ID:        security.NewID("cmd"),
+			ServerID:  sid,
+			Action:    "optimize_apply",
+			Params:    map[string]string{"profile": in.Profile},
+			Status:    "pending",
+			CreatedAt: time.Now().UTC(),
+			UpdatedAt: time.Now().UTC(),
+		}
+		if err := s.engine.Store.UpsertCommand(cmd); err == nil {
+			queued++
+		}
+	}
 	res := s.engine.Optimize.Apply(r.Context(), in.Profile)
+	msg := res.Message
+	if queued > 0 {
+		msg = fmt.Sprintf("دستور بهینه‌سازی (%s) برای %d سرور آنلاین صف‌بندی شد. %s", in.Profile, queued, res.Message)
+	}
 	sev := "info"
-	if !res.Applied {
+	if !res.Applied && queued == 0 {
 		sev = "warning"
 	}
 	s.engine.RecordEvent(models.Event{
 		Type:     "optimize_apply",
 		Severity: sev,
-		Message:  res.Message,
+		Message:  msg,
 		Details:  string(res.Profile),
 		Actor:    p.Name,
 	})
-	writeJSON(w, http.StatusOK, res)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"applied":        res.Applied || queued > 0,
+		"requires_root":  res.RequiresRoot && queued == 0,
+		"profile":        res.Profile,
+		"config_path":    res.ConfigPath,
+		"config_content": res.ConfigContent,
+		"manual_command": res.ManualCommand,
+		"servers_queued": queued,
+		"message":        msg,
+	})
 }
 
 func (s *Server) handleOptimizeRollback(w http.ResponseWriter, r *http.Request, p security.Principal) {
+	var in struct {
+		ServerID string `json:"server_id"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in)
+	target := strings.TrimSpace(in.ServerID)
+	queued := 0
+	var targets []string
+	if target == "" || target == "all" {
+		for _, srv := range s.engine.Store.ListServers() {
+			if srv.MembershipState == models.MembershipRevoked || srv.MembershipState == models.MembershipRemoved {
+				continue
+			}
+			if !srv.LastHeartbeat.IsZero() && time.Since(srv.LastHeartbeat) < 90*time.Second {
+				targets = append(targets, srv.ID)
+			}
+		}
+	} else {
+		targets = append(targets, target)
+	}
+	for _, sid := range targets {
+		cmd := &models.AgentCommand{
+			ID:        security.NewID("cmd"),
+			ServerID:  sid,
+			Action:    "optimize_rollback",
+			Params:    map[string]string{},
+			Status:    "pending",
+			CreatedAt: time.Now().UTC(),
+			UpdatedAt: time.Now().UTC(),
+		}
+		if err := s.engine.Store.UpsertCommand(cmd); err == nil {
+			queued++
+		}
+	}
 	res := s.engine.Optimize.Rollback(r.Context())
+	msg := res.Message
+	if queued > 0 {
+		msg = fmt.Sprintf("دستور بازگردانی پیش‌فرض هسته برای %d سرور آنلاین صف‌بندی شد. %s", queued, res.Message)
+	}
 	s.engine.RecordEvent(models.Event{
 		Type:     "optimize_rollback",
 		Severity: "info",
-		Message:  res.Message,
+		Message:  msg,
 		Actor:    p.Name,
 	})
-	writeJSON(w, http.StatusOK, res)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"applied":        res.Applied || queued > 0,
+		"requires_root":  res.RequiresRoot && queued == 0,
+		"config_path":    res.ConfigPath,
+		"manual_command": res.ManualCommand,
+		"servers_queued": queued,
+		"message":        msg,
+	})
 }
 
 func (s *Server) handleGetTrafficSplit(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
@@ -4137,8 +4259,85 @@ func (s *Server) handleUpdateTrafficSplit(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleTrafficAudit(w http.ResponseWriter, _ *http.Request, _ security.Principal) {
-	sum := traffic.ComputeAudit(s.engine.Store.ListServers(), s.engine.Store.ListTrafficRecords())
-	writeJSON(w, http.StatusOK, sum)
+	servers := s.engine.Store.ListServers()
+	tunnels := s.engine.Store.ListTunnels()
+	sum := traffic.ComputeAudit(servers, s.engine.Store.ListTrafficRecords())
+	xuiEnabled := s.engine.GetXUIConfig().Enabled
+
+	type liveRow struct {
+		ServerID       string  `json:"server_id"`
+		ServerName     string  `json:"server_name"`
+		IP             string  `json:"ip"`
+		Role           string  `json:"role"`
+		Online         bool    `json:"online"`
+		RxMbps         float64 `json:"rx_mbps"`
+		TxMbps         float64 `json:"tx_mbps"`
+		TunnelCount    int     `json:"tunnel_count"`
+		TunnelMbps     float64 `json:"tunnel_mbps"`
+		XUIUpBytes     int64   `json:"xui_up_bytes"`
+		XUIDownBytes   int64   `json:"xui_down_bytes"`
+		XUIInboundCnt  int     `json:"xui_inbound_count"`
+	}
+	live := make([]liveRow, 0, len(servers))
+	var totalRx, totalTx, totalTunMbps float64
+	var totalXUIUp, totalXUIDown int64
+	for _, srv := range servers {
+		online := !srv.LastHeartbeat.IsZero() && time.Since(srv.LastHeartbeat) < 90*time.Second
+		var tCnt int
+		var tMbps float64
+		for _, t := range tunnels {
+			if t.Discovered {
+				continue
+			}
+			if t.SourceServerID == srv.ID || t.TargetServerID == srv.ID {
+				tCnt++
+				tMbps += t.ThroughputMbps
+			}
+		}
+		var xUp, xDown int64
+		var xCnt int
+		if xuiEnabled {
+			xCnt = len(srv.XUIInbounds)
+			for _, inb := range srv.XUIInbounds {
+				xUp += inb.UpBytes
+				xDown += inb.DownBytes
+			}
+		}
+		totalRx += srv.Metrics.RxMbps
+		totalTx += srv.Metrics.TxMbps
+		totalTunMbps += tMbps
+		totalXUIUp += xUp
+		totalXUIDown += xDown
+		live = append(live, liveRow{
+			ServerID:      srv.ID,
+			ServerName:    srv.Name,
+			IP:            srv.IP,
+			Role:          string(srv.Role),
+			Online:        online,
+			RxMbps:        srv.Metrics.RxMbps,
+			TxMbps:        srv.Metrics.TxMbps,
+			TunnelCount:   tCnt,
+			TunnelMbps:    tMbps,
+			XUIUpBytes:    xUp,
+			XUIDownBytes:  xDown,
+			XUIInboundCnt: xCnt,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":                 sum.Items,
+		"total_real_payload_gb": sum.TotalRealPayloadGB,
+		"total_tunnel_raw_gb":   sum.TotalTunnelRawGB,
+		"total_overhead_gb":     sum.TotalOverheadGB,
+		"total_billed_gb":       sum.TotalBilledGB,
+		"anomaly_count":         sum.AnomalyCount,
+		"xui_enabled":           xuiEnabled,
+		"live_overview":         live,
+		"live_total_rx_mbps":    totalRx,
+		"live_total_tx_mbps":    totalTx,
+		"live_total_tunnel_mbps": totalTunMbps,
+		"xui_total_up_bytes":    totalXUIUp,
+		"xui_total_down_bytes":  totalXUIDown,
+	})
 }
 
 func (s *Server) handleAddTrafficRecord(w http.ResponseWriter, r *http.Request, p security.Principal) {

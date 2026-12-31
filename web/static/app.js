@@ -502,6 +502,8 @@ async function refreshAll() {
     renderEvents(events);
     renderSettings(settings);
     syncConcurrentTunnelDropdowns();
+    syncOptServerSelect();
+    loadXUIState();
     loadTrafficSplit();
     loadTrafficAudit();
   } catch (e) {
@@ -2270,34 +2272,76 @@ function fmtGB(bytes) {
 }
 async function detectXUI() {
   const res = await api("/api/v1/integrations/xui/detect", { method: "POST" });
-  document.getElementById("xui-detect-msg").textContent = res.message;
+  const el = document.getElementById("xui-detect-msg");
+  if (el) el.textContent = res.message;
+}
+function renderXUIInbounds(list, enabled) {
+  const pill = document.getElementById("xui-status-pill");
+  if (pill) {
+    pill.textContent = enabled ? (currentLang === "en" ? "ON (Multi-Server)" : "روشن — پایش خودکار") : (currentLang === "en" ? "OFF" : "خاموش");
+    pill.className = "pill " + (enabled ? "pill-ok" : "pill-warn");
+  }
+  const tb = document.getElementById("xui-tbody");
+  if (!tb) return;
+  if (!enabled) {
+    tb.innerHTML = `<tr><td colspan="7" class="muted" style="text-align:center;">${currentLang === "en" ? "3X-UI monitoring is OFF by default." : "پایش 3X-UI به‌صورت پیش‌فرض خاموش است. برای مشاهده آمار اینباندها تیک فعال‌سازی را بزنید."}</td></tr>`;
+    return;
+  }
+  if (!Array.isArray(list) || list.length === 0) {
+    tb.innerHTML = `<tr><td colspan="7" class="muted" style="text-align:center;">${currentLang === "en" ? "Waiting for agent heartbeat (~10s) to read local x-ui.db..." : "در حال دریافت آمار از ایجنت‌ها (حدود ۱۰ ثانیه بعد از فعال‌سازی بروزرسانی می‌شود)..."}</td></tr>`;
+    return;
+  }
+  tb.innerHTML = list.map((it) => `
+    <tr>
+      <td style="text-align:right;"><strong>${esc(it.server_name || "Core")}</strong>${it.server_ip ? ` <span class="muted" dir="ltr" style="font-size:11px;">${esc(it.server_ip)}</span>` : ""}</td>
+      <td style="text-align:right;">${esc(it.remark)} ${it.simulated ? '<span class="pill pill-warn">Sim</span>' : ''}</td>
+      <td style="text-align:center;" dir="ltr">${esc(it.protocol)}</td>
+      <td style="text-align:center;" dir="ltr">${esc(it.port)}</td>
+      <td style="text-align:center;" dir="ltr">${fmtGB(it.up_bytes)}</td>
+      <td style="text-align:center;" dir="ltr">${fmtGB(it.down_bytes)}</td>
+      <td style="text-align:center;"><span class="pill ${it.enable === false ? "pill-err" : "pill-ok"}">${it.enable === false ? (currentLang === "en" ? "Disabled" : "غیرفعال") : (currentLang === "en" ? "Active" : "فعال")}</span></td>
+    </tr>`).join("");
+}
+async function loadXUIState() {
+  try {
+    const cfg = await api("/api/v1/integrations/xui");
+    const chk = document.getElementById("xui-enabled-toggle");
+    if (chk) chk.checked = Boolean(cfg && cfg.enabled);
+    const list = cfg && cfg.enabled ? await api("/api/v1/integrations/xui/inbounds") : [];
+    renderXUIInbounds(list, Boolean(cfg && cfg.enabled));
+  } catch { /* ignore when not authed */ }
+}
+async function refreshXUIInbounds() {
+  try {
+    const enabled = Boolean(document.getElementById("xui-enabled-toggle")?.checked);
+    const list = await api("/api/v1/integrations/xui/inbounds");
+    renderXUIInbounds(list, enabled);
+  } catch (e) {
+    const el = document.getElementById("xui-detect-msg");
+    if (el) el.textContent = e.message;
+  }
 }
 async function saveXUI(ev) {
   ev.preventDefault();
   const f = new FormData(ev.target);
+  const enabled = f.get("enabled") === "on";
   await api("/api/v1/integrations/xui", {
     method: "PUT",
     body: JSON.stringify({
-      enabled: f.get("enabled") === "on",
-      dry_run: f.get("dry_run") === "on",
-      base_url: f.get("base_url"),
-      username: f.get("username"),
-      password: f.get("password"),
+      enabled,
+      dry_run: false,
+      base_url: f.get("base_url") || "",
+      username: f.get("username") || "",
+      password: f.get("password") || "",
     }),
   });
-  try {
-    const list = await api("/api/v1/integrations/xui/inbounds");
-    document.getElementById("xui-tbody").innerHTML = list.map((it) => `
-      <tr>
-        <td>${esc(it.remark)} ${it.simulated ? '<span class="pill pill-warn">Sim</span>' : ''}</td>
-        <td>${esc(it.protocol)}</td>
-        <td>${esc(it.port)}</td>
-        <td>${fmtGB(it.up_bytes)}</td>
-        <td>${fmtGB(it.down_bytes)}</td>
-      </tr>`).join("");
-  } catch (e) {
-    document.getElementById("xui-detect-msg").textContent = e.message;
+  const msg = document.getElementById("xui-detect-msg");
+  if (msg) {
+    msg.textContent = enabled
+      ? "پایش خودکار و بدون رمز 3X-UI فعال شد. ایجنت‌ها در هر هارت‌بیت آمار x-ui.db را فقط‌خواندنی ارسال می‌کنند."
+      : "پایش 3X-UI خاموش شد.";
   }
+  await refreshXUIInbounds();
 }
 async function addCFAccount(ev) {
   ev.preventDefault();
@@ -2601,17 +2645,44 @@ async function discoverExistingTunnels() {
   }
 }
 
+function syncOptServerSelect() {
+  const sel = document.getElementById("opt-server-select");
+  if (!sel) return;
+  const prev = sel.value || "all";
+  const allLbl = currentLang === "en" ? "All online servers" : "همه سرورهای آنلاین";
+  sel.innerHTML = `<option value="all">${allLbl}</option>` +
+    (lastServersCache || []).map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.ip)})</option>`).join("");
+  if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+}
+
 async function inspectOptimize() {
+  syncOptServerSelect();
   const prof = document.getElementById("opt-profile")?.value || "balanced";
   const pill = document.getElementById("opt-cc-pill");
+  const strip = document.getElementById("opt-kpi-strip");
   const txt = document.getElementById("opt-status-text");
   const pre = document.getElementById("opt-output");
   try {
     const st = await api(`/api/v1/optimize/status?profile=${encodeURIComponent(prof)}`);
-    if (pill) pill.textContent = st.current_cc ? `CC: ${st.current_cc}` : "N/A";
+    if (pill) {
+      pill.textContent = st.current_cc ? `CC: ${st.current_cc}` : "N/A";
+      pill.className = "pill " + (st.current_cc === "bbr" ? "pill-ok" : "pill-info");
+    }
+    if (strip && st.supported) {
+      const rmb = st.current_rmem_max ? `${(Number(st.current_rmem_max) / 1048576).toFixed(0)}MB` : "-";
+      const wmb = st.current_wmem_max ? `${(Number(st.current_wmem_max) / 1048576).toFixed(0)}MB` : "-";
+      strip.innerHTML = `
+        <span class="pill ${st.current_cc === "bbr" ? "pill-ok" : "pill-warn"}" dir="ltr">CC: ${esc(st.current_cc || "-")}</span>
+        <span class="pill pill-info" dir="ltr">qdisc: ${esc(st.current_qdisc || "-")}</span>
+        <span class="pill ${st.bbr_available ? "pill-ok" : "pill-err"}" dir="ltr">BBR: ${st.bbr_available ? "Ready" : "No"}</span>
+        <span class="pill pill-info" dir="ltr">FastOpen: ${esc(st.current_fast_open || "-")}</span>
+        <span class="pill pill-info" dir="ltr">IP Forward: ${esc(st.current_ip_forward || "-")}</span>
+        <span class="pill pill-info" dir="ltr">Buffer: ${rmb} / ${wmb}</span>
+      `;
+    }
     if (txt) {
       txt.textContent = st.supported
-        ? `CC: ${st.current_cc || "-"} | qdisc: ${st.current_qdisc || "-"} | BBR: ${st.bbr_available ? "available" : "no"} | MTU Probing: ${st.current_mtu_probing || "-"} | FastOpen: ${st.current_fast_open || "-"}`
+        ? `وضعیت هسته سرور مستر خوانده شد (${st.drop_in_exists ? "فایل بهینه‌سازی فعال است" : "تنظیمات پیش‌فرض سیستم"}).`
         : "بهینه‌سازی sysctl/BBR فقط روی لینوکس پشتیبانی می‌شود.";
     }
     if (pre) {
@@ -2625,12 +2696,13 @@ async function inspectOptimize() {
 
 async function applyOptimize() {
   const prof = document.getElementById("opt-profile")?.value || "balanced";
+  const serverId = document.getElementById("opt-server-select")?.value || "all";
   const txt = document.getElementById("opt-status-text");
   const pre = document.getElementById("opt-output");
   try {
     const res = await api("/api/v1/optimize/apply", {
       method: "POST",
-      body: JSON.stringify({ profile: prof }),
+      body: JSON.stringify({ profile: prof, server_id: serverId }),
     });
     if (txt) txt.textContent = res.message || "";
     if (pre) {
@@ -2644,10 +2716,14 @@ async function applyOptimize() {
 }
 
 async function rollbackOptimize() {
+  const serverId = document.getElementById("opt-server-select")?.value || "all";
   const txt = document.getElementById("opt-status-text");
   const pre = document.getElementById("opt-output");
   try {
-    const res = await api("/api/v1/optimize/rollback", { method: "POST" });
+    const res = await api("/api/v1/optimize/rollback", {
+      method: "POST",
+      body: JSON.stringify({ server_id: serverId }),
+    });
     if (txt) txt.textContent = res.message || "";
     if (pre && res.manual_command) {
       pre.style.display = "block";
@@ -3062,13 +3138,36 @@ async function loadTrafficAudit() {
 function renderTrafficAudit(sum) {
   if (!sum) return;
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  set("ta-total-real", `${Number(sum.total_real_payload_gb || 0).toFixed(2)} GB`);
-  set("ta-total-raw", `${Number(sum.total_tunnel_raw_gb || 0).toFixed(2)} GB`);
-  set("ta-total-ovh", `${Number(sum.total_overhead_gb || 0).toFixed(2)} GB (${Number(sum.total_overhead_pct || 0).toFixed(1)}%)`);
-  set("ta-anomalies", String(sum.anomaly_count || 0));
+  const en = currentLang === "en";
+  set("ta-total-rx", `${Number(sum.live_total_rx_mbps || 0).toFixed(2)} Mbps`);
+  set("ta-total-tx", `${Number(sum.live_total_tx_mbps || 0).toFixed(2)} Mbps`);
+  set("ta-total-tun", `${Number(sum.live_total_tunnel_mbps || 0).toFixed(2)} Mbps`);
+  if (sum.xui_enabled) {
+    const totGB = (Number(sum.xui_total_up_bytes || 0) + Number(sum.xui_total_down_bytes || 0)) / (1024 * 1024 * 1024);
+    set("ta-total-xui", `${totGB.toFixed(2)} GB`);
+  } else {
+    set("ta-total-xui", en ? "OFF" : "خاموش");
+  }
+  const liveTb = document.getElementById("ta-live-tbody");
+  if (liveTb) {
+    const rows = sum.live_overview || [];
+    liveTb.innerHTML = rows.map((r) => {
+      const xuiTxt = sum.xui_enabled
+        ? `${fmtGB(r.xui_up_bytes)} / ${fmtGB(r.xui_down_bytes)} (${r.xui_inbound_count || 0})`
+        : (en ? "OFF" : "خاموش");
+      return `<tr>
+        <td style="text-align:right;"><strong>${esc(r.server_name)}</strong> <span class="muted" dir="ltr" style="font-size:11px;">${esc(r.ip)}</span></td>
+        <td style="text-align:center;"><span class="pill ${r.online ? "pill-ok" : "pill-err"}">${r.online ? (en ? "Online" : "آنلاین") : (en ? "Offline" : "آفلاین")}</span></td>
+        <td style="text-align:center;" dir="ltr">${Number(r.rx_mbps || 0).toFixed(2)}</td>
+        <td style="text-align:center;" dir="ltr">${Number(r.tx_mbps || 0).toFixed(2)}</td>
+        <td style="text-align:center;" dir="ltr">${Number(r.tunnel_count || 0)}</td>
+        <td style="text-align:center;" dir="ltr">${Number(r.tunnel_mbps || 0).toFixed(2)}</td>
+        <td style="text-align:center;" dir="ltr">${xuiTxt}</td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="7" class="muted" style="text-align:center;">${en ? "No servers found" : "سروری ثبت نشده"}</td></tr>`;
+  }
   const tb = document.getElementById("ta-tbody");
   if (!tb) return;
-  const en = currentLang === "en";
   tb.innerHTML = (sum.items || []).map((it) => {
     let badge;
     if (it.multiplier_verdict === "high_multiplier" || it.ratio_anomaly) {
@@ -3086,16 +3185,16 @@ function renderTrafficAudit(sum) {
       ? `${Number(it.billing_multiplier_pct || 0) >= 0 ? "+" : ""}${Number(it.billing_multiplier_pct || 0).toFixed(1)}%`
       : "—";
     return `<tr>
-      <td><strong>${esc(it.server_name)}</strong> <span class="muted ltr-num">${esc(it.ip)}</span>${tunLabel}</td>
-      <td class="ltr-num">${Number(it.real_payload_gb || 0).toFixed(2)}</td>
-      <td class="ltr-num">${Number(it.tunnel_raw_gb || 0).toFixed(2)}</td>
-      <td class="ltr-num">${Number(it.overhead_gb || 0).toFixed(2)} GB (${Number(it.overhead_pct || 0).toFixed(1)}%)</td>
-      <td class="ltr-num">${Number(it.datacenter_billed_gb || 0).toFixed(2)}</td>
-      <td class="ltr-num">${multTxt}</td>
-      <td class="ltr-num">${multPctTxt}</td>
-      <td>${badge}</td>
+      <td style="text-align:right;"><strong>${esc(it.server_name)}</strong> <span class="muted" dir="ltr" style="font-size:11px;">${esc(it.ip)}</span>${tunLabel}</td>
+      <td style="text-align:center;" dir="ltr">${Number(it.real_payload_gb || 0).toFixed(2)}</td>
+      <td style="text-align:center;" dir="ltr">${Number(it.tunnel_raw_gb || 0).toFixed(2)}</td>
+      <td style="text-align:center;" dir="ltr">${Number(it.overhead_gb || 0).toFixed(2)} GB (${Number(it.overhead_pct || 0).toFixed(1)}%)</td>
+      <td style="text-align:center;" dir="ltr">${Number(it.datacenter_billed_gb || 0).toFixed(2)}</td>
+      <td style="text-align:center;" dir="ltr">${multTxt}</td>
+      <td style="text-align:center;" dir="ltr">${multPctTxt}</td>
+      <td style="text-align:center;">${badge}</td>
     </tr>`;
-  }).join("") || `<tr><td colspan="8" class="muted">${en ? "No traffic records yet" : "هنوز رکورد ترافیکی ثبت نشده"}</td></tr>`;
+  }).join("") || `<tr><td colspan="8" class="muted" style="text-align:center;">${en ? "No traffic records yet" : "هنوز رکورد دستی ثبت نشده"}</td></tr>`;
 }
 
 document.getElementById("traffic-audit-form")?.addEventListener("submit", async (ev) => {

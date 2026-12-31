@@ -323,33 +323,45 @@
         </div>
         <div class="subpanel" id="sub-tun-audit">
           <div class="grid-4" id="ta-kpis" style="margin-bottom:14px;">
-            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-real">کل ترافیک واقعی</div><div class="kpi-val ltr-num" id="ta-total-real">0 GB</div></div>
-            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-raw">کل ترافیک تانل</div><div class="kpi-val ltr-num" id="ta-total-raw">0 GB</div></div>
-            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-ovh">سربار / هدررفت</div><div class="kpi-val ltr-num" id="ta-total-ovh">0 GB (0%)</div></div>
-            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-anom">هشدار ضریب دیتاسنتر</div><div class="kpi-val ltr-num" id="ta-anomalies">0</div></div>
+            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-real">ورودی زنده سرورها (Rx)</div><div class="kpi-val" dir="ltr" id="ta-total-rx">0.00 Mbps</div></div>
+            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-raw">خروجی زنده سرورها (Tx)</div><div class="kpi-val" dir="ltr" id="ta-total-tx">0.00 Mbps</div></div>
+            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-ovh">پهنای باند تانل‌ها</div><div class="kpi-val" dir="ltr" id="ta-total-tun">0.00 Mbps</div></div>
+            <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-anom">جمع ترافیک 3X-UI</div><div class="kpi-val" dir="ltr" id="ta-total-xui">خاموش</div></div>
           </div>
-          <div class="card" id="traffic-audit-card">
+          <div class="card" style="margin-bottom:14px;">
             <div class="card-head">
-              <h3 style="margin:0;">ممیزی مصرف ترافیک واقعی، سربار تانل و ضریب دیتاسنتر</h3>
+              <h3 style="margin:0;">پایش زنده و خودکار ترافیک سرورها و تانل‌ها</h3>
+              <button class="btn btn-sm" type="button" onclick="loadTrafficAudit()">بروزرسانی زنده</button>
             </div>
-            <form id="traffic-audit-form" class="form-row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-              <select name="server_id" id="ta-server-select" style="min-width:165px;" required></select>
-              <select name="tunnel_id" id="ta-tunnel-select" style="min-width:165px;">
-                <option value="">همه / سطح سرور</option>
-              </select>
-              <input name="real_payload_gb" type="number" step="0.01" min="0" placeholder="Real Payload (GB)" style="width:135px;" required />
-              <input name="tunnel_raw_gb" type="number" step="0.01" min="0" placeholder="Tunnel Raw (GB)" style="width:135px;" required />
-              <input name="datacenter_billed_gb" type="number" step="0.01" min="0" placeholder="DC Billed (GB)" style="width:135px;" />
-              <input name="notes" placeholder="Notes (optional)" style="flex:1;min-width:110px;" />
-              <button class="btn btn-primary btn-sm" type="submit" id="ta-submit-btn">ثبت و محاسبه</button>
-            </form>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>سرور / تانل</th><th>Real (GB)</th><th>Tunnel Raw (GB)</th><th>Overhead</th><th>DC Billed (GB)</th><th>ضریب</th><th>درصد ضریب</th><th>وضعیت</th></tr></thead>
-                <tbody id="ta-tbody"></tbody>
+                <thead><tr><th style="text-align:right;">سرور</th><th style="text-align:center;">وضعیت</th><th style="text-align:center;">Rx (Mbps)</th><th style="text-align:center;">Tx (Mbps)</th><th style="text-align:center;">تانل‌های فعال</th><th style="text-align:center;">پهنای تانل (Mbps)</th><th style="text-align:center;">3X-UI (آپ / دان)</th></tr></thead>
+                <tbody id="ta-live-tbody"></tbody>
               </table>
             </div>
           </div>
+          <details class="card" id="traffic-audit-card">
+            <summary style="cursor:pointer;font-weight:600;padding:4px 0;">مقایسه اختیاری فاکتور دیتاسنتر و محاسبه ضریب (ثبت دستی)</summary>
+            <div style="margin-top:12px;">
+              <form id="traffic-audit-form" class="form-row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+                <select name="server_id" id="ta-server-select" style="min-width:165px;" required></select>
+                <select name="tunnel_id" id="ta-tunnel-select" style="min-width:165px;">
+                  <option value="">همه / سطح سرور</option>
+                </select>
+                <input name="real_payload_gb" type="number" step="0.01" min="0" placeholder="Real Payload (GB)" style="width:135px;" required />
+                <input name="tunnel_raw_gb" type="number" step="0.01" min="0" placeholder="Tunnel Raw (GB)" style="width:135px;" required />
+                <input name="datacenter_billed_gb" type="number" step="0.01" min="0" placeholder="DC Billed (GB)" style="width:135px;" />
+                <input name="notes" placeholder="یادداشت (اختیاری)" style="flex:1;min-width:110px;" />
+                <button class="btn btn-primary btn-sm" type="submit" id="ta-submit-btn">ثبت و محاسبه</button>
+              </form>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th style="text-align:right;">سرور / تانل</th><th style="text-align:center;">Real (GB)</th><th style="text-align:center;">Tunnel Raw (GB)</th><th style="text-align:center;">Overhead</th><th style="text-align:center;">DC Billed (GB)</th><th style="text-align:center;">ضریب</th><th style="text-align:center;">درصد ضریب</th><th style="text-align:center;">وضعیت</th></tr></thead>
+                  <tbody id="ta-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </details>
         </div>
         <div class="subpanel" id="sub-tun-opt">
         <div class="card" id="optimize-card">
@@ -362,8 +374,12 @@
             </div>
             <span class="pill pill-info" id="opt-cc-pill">—</span>
           </div>
-          <p class="muted" id="opt-status-text" style="margin-bottom:12px;font-size:12px;">بررسی وضعیت فعلی BBR، صف qdisc و بافرهای TCP/UDP (قابل بازگردانی کامل).</p>
+          <div id="opt-kpi-strip" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;font-size:12px;"></div>
+          <p class="muted" id="opt-status-text" style="margin-bottom:12px;font-size:12px;">وضعیت فعلی BBR، صف qdisc، بافرهای TCP/UDP و IP Forward (قابل اعمال روی یک سرور یا همه سرورهای آنلاین).</p>
           <div class="form-row" style="gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <select id="opt-server-select" style="min-width:190px;">
+              <option value="all">همه سرورهای آنلاین</option>
+            </select>
             <select id="opt-profile" style="min-width:210px;">
               <option value="balanced">متعادل (BBR + fq — پیشنهادی)</option>
               <option value="low_latency_gaming">پینگ پایین / گیمینگ (BBR + fq_codel)</option>
@@ -375,34 +391,43 @@
           </div>
           <pre id="opt-output" class="muted" dir="ltr" style="display:none;background:rgba(15,23,42,0.55);padding:10px 12px;border-radius:10px;font-size:11px;overflow:auto;max-height:180px;"></pre>
         </div>
-        <div class="card">
+        <div class="card" id="xui-card">
           <div class="card-head">
             <div style="display:flex;align-items:center;gap:8px;">
               <div class="kpi-icon indigo">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 9h6v6H9z"/></svg>
               </div>
-              <h3 style="margin:0;">پایش اختیاری 3X-UI / Xray (پیش‌فرض: خاموش)</h3>
+              <h3 style="margin:0;">پایش خودکار 3X-UI / Xray (بدون نیاز به رمز)</h3>
             </div>
-            <button class="btn btn-sm" id="btn-detect-xui" type="button">شناسایی خودکار</button>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <span class="pill pill-warn" id="xui-status-pill">خاموش</span>
+              <button class="btn btn-sm" id="btn-detect-xui" type="button">شناسایی خودکار</button>
+            </div>
           </div>
-          <p class="muted" id="xui-detect-msg" style="margin-bottom:12px;">فقط در صورت فعال‌سازی، آمار آپلود/دانلود اینباندها نمایش داده می‌شود.</p>
-          <form id="xui-form" class="stack-form">
-            <div class="grid-3">
-              <div class="field-group"><label>آدرس پنل 3X-UI</label><input name="base_url" placeholder="https://panel-ip:port/path" /></div>
-              <div class="field-group"><label>نام کاربری</label><input name="username" placeholder="admin" /></div>
-              <div class="field-group"><label>رمز عبور</label><input name="password" type="password" placeholder="••••••••" /></div>
-            </div>
-            <div class="form-row" style="margin-top:4px;margin-bottom:0;justify-content:space-between;">
-              <div style="display:flex;gap:16px;flex-wrap:wrap;">
-                <label class="checkbox-row"><input type="checkbox" name="enabled" /> فعال‌سازی پایش</label>
-                <label class="checkbox-row"><input type="checkbox" name="dry_run" checked /> حالت Dry-Run</label>
+          <p class="muted" id="xui-detect-msg" style="margin-bottom:12px;font-size:12px;">با فعال‌سازی این گزینه، ایجنت‌ها به‌صورت فقط‌خواندنی (<code>?mode=ro</code>) آمار اینباندهای 3X-UI تمام سرورها را همزمان می‌خوانند — بدون نیاز به نام کاربری یا رمز عبور.</p>
+          <form id="xui-form" class="stack-form" autocomplete="off">
+            <div class="form-row" style="margin-top:0;margin-bottom:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+              <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
+                <label class="checkbox-row" style="font-weight:600;"><input type="checkbox" name="enabled" id="xui-enabled-toggle" /> فعال‌سازی پایش همزمان تمام پنل‌های 3X-UI</label>
+                <label class="checkbox-row" style="display:none;"><input type="checkbox" name="dry_run" /> حالت Dry-Run</label>
               </div>
-              <button class="btn btn-primary btn-sm" type="submit">ذخیره و نمایش اینباندها</button>
+              <div style="display:flex;gap:8px;">
+                <button class="btn btn-sm" id="btn-xui-refresh" type="button" onclick="refreshXUIInbounds()">بروزرسانی جدول</button>
+                <button class="btn btn-primary btn-sm" type="submit">سینک و دریافت اینباندها</button>
+              </div>
             </div>
+            <details style="margin-top:4px;font-size:12px;">
+              <summary class="muted" style="cursor:pointer;">تنظیمات اختیاری اتصال API (فقط برای پنل خارجی بدون ایجنت)</summary>
+              <div class="grid-3" style="margin-top:10px;">
+                <div class="field-group"><label>آدرس پنل 3X-UI</label><input name="base_url" autocomplete="off" placeholder="https://panel-ip:port/path" /></div>
+                <div class="field-group"><label>نام کاربری</label><input name="username" autocomplete="off" placeholder="admin" /></div>
+                <div class="field-group"><label>رمز عبور</label><input name="password" type="password" autocomplete="new-password" placeholder="••••••••" /></div>
+              </div>
+            </details>
           </form>
           <div class="table-wrap" style="margin-top:12px;">
             <table>
-              <thead><tr><th>اینباند</th><th>پروتکل</th><th>پورت</th><th>آپلود</th><th>دانلود</th></tr></thead>
+              <thead><tr><th style="text-align:right;">سرور</th><th style="text-align:right;">اینباند</th><th style="text-align:center;">پروتکل</th><th style="text-align:center;">پورت</th><th style="text-align:center;">آپلود</th><th style="text-align:center;">دانلود</th><th style="text-align:center;">وضعیت</th></tr></thead>
               <tbody id="xui-tbody"></tbody>
             </table>
           </div>
@@ -922,6 +947,6 @@
       </div>
     </div>
   </div>
-  <script src="app.js?v=20261231v43"></script>
+  <script src="app.js?v=20261231v44"></script>
 </body>
 </html>

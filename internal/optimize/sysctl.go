@@ -31,6 +31,7 @@ type Status struct {
 	CurrentQdisc         string   `json:"current_qdisc"`
 	CurrentMTUProbing    string   `json:"current_mtu_probing"`
 	CurrentFastOpen      string   `json:"current_fast_open"`
+	CurrentIPForward     string   `json:"current_ip_forward"`
 	CurrentRMemMax       string   `json:"current_rmem_max"`
 	CurrentWMemMax       string   `json:"current_wmem_max"`
 	DropInExists         bool     `json:"drop_in_exists"`
@@ -149,6 +150,7 @@ func (m *Manager) Inspect(profile string) Status {
 	st.CurrentQdisc = readSysctlFile("/proc/sys/net/core/default_qdisc")
 	st.CurrentMTUProbing = readSysctlFile("/proc/sys/net/ipv4/tcp_mtu_probing")
 	st.CurrentFastOpen = readSysctlFile("/proc/sys/net/ipv4/tcp_fastopen")
+	st.CurrentIPForward = readSysctlFile("/proc/sys/net/ipv4/ip_forward")
 	st.CurrentRMemMax = readSysctlFile("/proc/sys/net/core/rmem_max")
 	st.CurrentWMemMax = readSysctlFile("/proc/sys/net/core/wmem_max")
 	if _, err := os.Stat(SysctlDropInPath); err == nil {

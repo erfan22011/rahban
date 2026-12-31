@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"sentinel/internal/config"
@@ -34,6 +35,7 @@ type Agent struct {
 	cfg        config.AgentConfig
 	httpClient *http.Client
 	serverID   string
+	xuiEnabled atomic.Bool
 }
 
 func New(cfg config.AgentConfig) (*Agent, error) {
@@ -186,6 +188,12 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 		"tunnels":    allTuns,
 		"metrics":    metrics,
 	}
+	// Only read local 3X-UI SQLite stats when explicitly enabled by the Master Core (default OFF).
+	if a.xuiEnabled.Load() {
+		if inbs := readLocalXUIInbounds(ctx); len(inbs) > 0 {
+			payload["xui_inbounds"] = inbs
+		}
+	}
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.CoreURL+"/api/v1/agent/heartbeat", bytes.NewReader(body))
 	if err != nil {
@@ -201,11 +209,13 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 	defer resp.Body.Close()
 
 	var reply struct {
-		Status      string                `json:"status"`
-		Commands    []models.AgentCommand `json:"commands"`
-		AgentSHA256 string                `json:"agent_sha256"`
+		Status            string                `json:"status"`
+		Commands          []models.AgentCommand `json:"commands"`
+		AgentSHA256       string                `json:"agent_sha256"`
+		XUIMonitorEnabled bool                  `json:"xui_monitor_enabled"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&reply); err == nil {
+		a.xuiEnabled.Store(reply.XUIMonitorEnabled)
 		if len(reply.Commands) > 0 {
 			for _, cmd := range reply.Commands {
 				res := ExecuteCommandStructured(ctx, cmd)
@@ -550,4 +560,50 @@ func (a *Agent) reportCommandResult(ctx context.Context, commandID string, res C
 	}
 	_ = resp.Body.Close()
 	return nil
+}
+
+// readLocalXUIInbounds reads 3X-UI / X-UI inbound traffic counters directly from the local
+// SQLite database in strict read-only mode (?mode=ro) without requiring panel credentials.
+func readLocalXUIInbounds(ctx context.Context) []models.XUIInboundStat {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	dbPath := ""
+	for _, p := range []string{"/etc/x-ui/x-ui.db", "/usr/local/x-ui/x-ui.db"} {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			dbPath = p
+			break
+		}
+	}
+	if dbPath == "" {
+		return nil
+	}
+	qCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	const py = `import sqlite3, json, sys
+con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True, timeout=2)
+cur = con.cursor()
+cur.execute("SELECT id, remark, protocol, port, enable, up, down FROM inbounds ORDER BY id ASC")
+out = []
+for r in cur.fetchall():
+    out.append({
+        "id": int(r[0] or 0),
+        "remark": str(r[1] or ""),
+        "protocol": str(r[2] or ""),
+        "port": int(r[3] or 0),
+        "enable": bool(r[4]),
+        "up_bytes": int(r[5] or 0),
+        "down_bytes": int(r[6] or 0),
+    })
+con.close()
+print(json.dumps(out))`
+	out, err := exec.CommandContext(qCtx, "python3", "-c", py, dbPath).Output()
+	if err != nil {
+		return nil
+	}
+	var stats []models.XUIInboundStat
+	if err := json.Unmarshal(bytes.TrimSpace(out), &stats); err != nil {
+		return nil
+	}
+	return stats
 }

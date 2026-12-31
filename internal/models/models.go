@@ -101,6 +101,20 @@ const (
 	FailProvider            FailureCategory = "provider_failure"
 )
 
+// XUIInboundStat holds read-only traffic counters read from a server's local 3X-UI SQLite database.
+type XUIInboundStat struct {
+	ServerID   string `json:"server_id,omitempty"`
+	ServerName string `json:"server_name,omitempty"`
+	ServerIP   string `json:"server_ip,omitempty"`
+	ID         int    `json:"id"`
+	Remark     string `json:"remark"`
+	Protocol   string `json:"protocol"`
+	Port       int    `json:"port"`
+	Enable     bool   `json:"enable"`
+	UpBytes    int64  `json:"up_bytes"`
+	DownBytes  int64  `json:"down_bytes"`
+}
+
 // Server represents a managed infrastructure node.
 // Credentials and private keys are NEVER stored here or returned via API.
 type Server struct {
@@ -142,8 +156,9 @@ type Server struct {
 	Metrics         ServerMetrics  `json:"metrics"`
 	Interfaces      []NetInterface `json:"interfaces,omitempty"`
 	Routes          []RouteInfo    `json:"routes,omitempty"`
-	Services        []ServiceState `json:"services,omitempty"`
-	Tags            []string       `json:"tags,omitempty"`
+	Services        []ServiceState   `json:"services,omitempty"`
+	XUIInbounds     []XUIInboundStat `json:"xui_inbounds,omitempty"`
+	Tags            []string         `json:"tags,omitempty"`
 	CreatedAt       time.Time      `json:"created_at"`
 	UpdatedAt       time.Time      `json:"updated_at"`
 }

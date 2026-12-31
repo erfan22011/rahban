@@ -12,6 +12,7 @@ import (
 
 	"sentinel/internal/backhaul"
 	"sentinel/internal/models"
+	"sentinel/internal/optimize"
 )
 
 var safeSvcRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9@_.-]*$`)
@@ -108,6 +109,14 @@ func ExecuteCommandStructured(ctx context.Context, cmd models.AgentCommand) Comm
 
 	case "dns_relay_request":
 		return execDNSRelay(ctx, cmd.Params)
+
+	case "optimize_apply":
+		res := optimize.NewManager().Apply(ctx, cmd.Params["profile"])
+		return CommandResult{OK: res.Applied, Status: map[bool]string{true: "succeeded", false: "failed"}[res.Applied], Output: res.Message, ErrText: map[bool]string{true: "", false: res.Message}[res.Applied]}
+
+	case "optimize_rollback":
+		res := optimize.NewManager().Rollback(ctx)
+		return CommandResult{OK: res.Applied, Status: map[bool]string{true: "succeeded", false: "failed"}[res.Applied], Output: res.Message, ErrText: map[bool]string{true: "", false: res.Message}[res.Applied]}
 
 	default:
 		return CommandResult{Status: "failed", ErrText: "rejected: action not in allowlist: " + cmd.Action}
