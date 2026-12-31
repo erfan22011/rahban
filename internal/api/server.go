@@ -4526,18 +4526,21 @@ func (s *Server) handleTrafficAudit(w http.ResponseWriter, _ *http.Request, _ se
 	live := make([]liveRow, 0, len(servers))
 	var totalRx, totalTx, totalTunMbps float64
 	var totalXUIUp, totalXUIDown int64
-	// Sum unique managed tunnel throughput once so tunnels connecting two servers aren't double-counted.
+	showExt := s.engine.Store.GetSettings().DiscoverExternalTunnels
+	// Sum unique tunnel throughput once so tunnels connecting two servers aren't double-counted.
+	// Discovered (external) tunnels are excluded when DiscoverExternalTunnels is OFF (default).
 	for _, t := range tunnels {
-		if !t.Discovered {
-			totalTunMbps += t.ThroughputMbps
+		if t.Discovered && !showExt {
+			continue
 		}
+		totalTunMbps += t.ThroughputMbps
 	}
 	for _, srv := range servers {
 		online := !srv.LastHeartbeat.IsZero() && time.Since(srv.LastHeartbeat) < 90*time.Second
 		var tCnt int
 		var tMbps float64
 		for _, t := range tunnels {
-			if t.Discovered {
+			if t.Discovered && !showExt {
 				continue
 			}
 			if t.SourceServerID == srv.ID || t.TargetServerID == srv.ID {

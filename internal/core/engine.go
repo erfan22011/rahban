@@ -69,6 +69,7 @@ type Engine struct {
 	dnsTunMu           sync.Mutex
 	dnsTunFail         map[string]int
 	dnsTunOK           map[string]int
+	groupSwitchAt      map[string]time.Time
 }
 
 func NewEngine(cfg config.CoreConfig) (*Engine, error) {
@@ -914,7 +915,29 @@ func (e *Engine) promoteStandbyTunnel(failed *models.Tunnel, standby *models.Tun
 	if failed == nil || standby == nil || failed.Discovered || standby.Discovered {
 		return
 	}
+	if standby.Disabled || standby.Status != models.TunnelHealthy {
+		return
+	}
 	settings := e.Store.GetSettings()
+	cooldown := time.Duration(settings.Failover.CooldownSec) * time.Second
+	if cooldown < 30*time.Second {
+		cooldown = 30 * time.Second
+	}
+	groupKey := strings.TrimSpace(failed.FailoverGroup)
+	if groupKey == "" {
+		groupKey = failed.ID + ":" + standby.ID
+	}
+	now := time.Now().UTC()
+	e.dnsTunMu.Lock()
+	if e.groupSwitchAt == nil {
+		e.groupSwitchAt = make(map[string]time.Time)
+	}
+	if last, ok := e.groupSwitchAt[groupKey]; ok && now.Sub(last) < cooldown {
+		e.dnsTunMu.Unlock()
+		return
+	}
+	e.dnsTunMu.Unlock()
+
 	plan := e.Healing.Plan(failed.ID, models.FailTunnel, false, settings.Recovery)
 	if !plan.AllowedByCircuit {
 		e.RecordEvent(models.Event{
@@ -922,7 +945,7 @@ func (e *Engine) promoteStandbyTunnel(failed *models.Tunnel, standby *models.Tun
 			Severity:       "warning",
 			ServerID:       failed.SourceServerID,
 			TunnelID:       failed.ID,
-			IdempotencyKey: "promote-circuit:" + failed.ID + ":" + time.Now().UTC().Format("200601021504"),
+			IdempotencyKey: "promote-circuit:" + failed.ID + ":" + now.Format("200601021504"),
 			Message:        "تعویض خودکار به تانل جایگزین به‌دلیل فعال‌بودن Circuit Breaker متوقف شد: " + failed.Name,
 			Actor:          "self-healing-engine",
 		})
@@ -933,7 +956,7 @@ func (e *Engine) promoteStandbyTunnel(failed *models.Tunnel, standby *models.Tun
 		"standby_tunnel": standby.ID,
 		"failover_group": failed.FailoverGroup,
 		"config_ports":   failed.Ports,
-		"taken_at":       time.Now().UTC(),
+		"taken_at":       now,
 	})
 	if _, err := e.Backup.CreateSnapshot(failed.SourceServerID, "tunnel_failover", "pre-switch "+failed.Name+" -> "+standby.Name, snap); err != nil {
 		e.RecordEvent(models.Event{
@@ -947,38 +970,108 @@ func (e *Engine) promoteStandbyTunnel(failed *models.Tunnel, standby *models.Tun
 		})
 		return
 	}
+	e.dnsTunMu.Lock()
+	e.groupSwitchAt[groupKey] = now
+	e.dnsTunMu.Unlock()
+
 	failed.IsPrimary = false
 	failed.IsBackup = true
 	standby.IsPrimary = true
 	standby.IsBackup = false
-	now := time.Now().UTC()
 	failed.LastVerified = now
 	standby.LastVerified = now
 	_ = e.Store.UpsertTunnel(failed)
 	_ = e.Store.UpsertTunnel(standby)
 
+	// Resolve literal outer IPv4 endpoints from server inventory (fixes IPX non-literal IP errors).
+	srcEP, dstEP := standby.LocalEndpoint, standby.RemoteEndpoint
+	srcSrv, srcHas := e.Store.GetServer(standby.SourceServerID)
+	dstSrv, dstHas := e.Store.GetServer(standby.TargetServerID)
+	if srcHas && srcSrv.IP != "" && dstHas && dstSrv.IP != "" && standby.TargetServerID != standby.SourceServerID {
+		srcEP = srcSrv.IP
+		dstEP = dstSrv.IP
+	}
+	srcCIDR, dstCIDR := "", ""
+	if len(standby.RoutingDeps) > 0 && strings.TrimSpace(standby.RoutingDeps[0]) != "" {
+		srcCIDR, dstCIDR = pairRecoveryCIDRs(strings.TrimSpace(standby.RoutingDeps[0]))
+	}
+	isIranNode := func(srv *models.Server) bool {
+		if srv == nil {
+			return false
+		}
+		return strings.ToLower(srv.Location) == "iran" || strings.Contains(strings.ToLower(srv.Region), "iran")
+	}
+	srcEnableFwd, dstEnableFwd := "false", "false"
+	if strings.TrimSpace(standby.Ports) != "" && srcCIDR != "" && dstCIDR != "" {
+		if srcHas && isIranNode(srcSrv) {
+			srcEnableFwd = "true"
+		} else if dstHas && isIranNode(dstSrv) {
+			dstEnableFwd = "true"
+		} else {
+			srcEnableFwd = "true"
+		}
+	}
 	params := map[string]string{
 		"conflict_policy": "pause_and_restore",
 		"tunnel_id":       standby.ID,
 		"rahban_id":       standby.ID,
 		"tunnel_type":     string(standby.Type),
 		"interface_name":  standby.InterfaceName,
-		"local_endpoint":  standby.LocalEndpoint,
-		"remote_endpoint": standby.RemoteEndpoint,
+		"local_endpoint":  srcEP,
+		"remote_endpoint": dstEP,
+		"enable_fwd":      srcEnableFwd,
 		"ports":           standby.Ports,
 		"failover_group":  standby.FailoverGroup,
 	}
-	if len(standby.RoutingDeps) > 0 && standby.RoutingDeps[0] != "" {
-		params["tunnel_cidr"] = standby.RoutingDeps[0]
+	if strings.EqualFold(string(standby.Type), "gre") && standby.InterfaceName != "" {
+		params["gre_key"] = healing.DeterministicGREKey(standby.InterfaceName)
+	}
+	if srcCIDR != "" {
+		params["tunnel_cidr"] = srcCIDR
+	}
+	if dstCIDR != "" {
+		params["peer_inner_ip"] = strings.SplitN(dstCIDR, "/", 2)[0]
 	}
 	if standby.TunnelPort > 0 {
 		params["tunnel_port"] = fmt.Sprintf("%d", standby.TunnelPort)
+	}
+	if dstEP != "" && !strings.Contains(dstEP, ":") && standby.TunnelPort > 0 {
+		params["endpoint"] = net.JoinHostPort(dstEP, fmt.Sprintf("%d", standby.TunnelPort))
 	}
 	_ = e.Store.UpsertCommand(&models.AgentCommand{
 		ID: security.NewID("cmd"), ServerID: standby.SourceServerID,
 		Action: "apply_route", Params: params, Status: "pending",
 		CreatedAt: now, UpdatedAt: now,
 	})
+	// Mirror apply_route to the peer endpoint for dual-endpoint tunnels so neither side is left half-configured.
+	tLower := strings.ToLower(string(standby.Type))
+	isDualEndpoint := tLower == "gre" || tLower == "gre6" || tLower == "gre_link" ||
+		tLower == "ipip" || tLower == "vxlan" || tLower == "sit" ||
+		strings.HasPrefix(tLower, "backhaul") ||
+		tLower == "rahban_stealth" || tLower == "rahban_stealth_l3"
+	if standby.TargetServerID != "" && standby.TargetServerID != standby.SourceServerID && isDualEndpoint {
+		peerParams := make(map[string]string, len(params))
+		for k, v := range params {
+			peerParams[k] = v
+		}
+		peerParams["local_endpoint"] = dstEP
+		peerParams["remote_endpoint"] = srcEP
+		peerParams["enable_fwd"] = dstEnableFwd
+		if srcEP != "" && !strings.Contains(srcEP, ":") && standby.TunnelPort > 0 {
+			peerParams["endpoint"] = net.JoinHostPort(srcEP, fmt.Sprintf("%d", standby.TunnelPort))
+		}
+		if dstCIDR != "" {
+			peerParams["tunnel_cidr"] = dstCIDR
+		}
+		if srcCIDR != "" {
+			peerParams["peer_inner_ip"] = strings.SplitN(srcCIDR, "/", 2)[0]
+		}
+		_ = e.Store.UpsertCommand(&models.AgentCommand{
+			ID: security.NewID("cmd"), ServerID: standby.TargetServerID,
+			Action: "apply_route", Params: peerParams, Status: "pending",
+			CreatedAt: now, UpdatedAt: now,
+		})
+	}
 	e.RecordEvent(models.Event{
 		Type:      "tunnel_failover_switch",
 		Severity:  "warning",
@@ -1289,7 +1382,11 @@ func (e *Engine) Summary() models.DashboardSummary {
 		sum.AvgCPUPercent = cpuSum / float64(len(servers))
 		sum.AvgRAMPercent = ramSum / float64(len(servers))
 	}
+	showExt := e.Store.GetSettings().DiscoverExternalTunnels
 	for _, t := range tunnels {
+		if t.Discovered && !showExt {
+			continue
+		}
 		switch t.Status {
 		case models.TunnelHealthy:
 			sum.ActiveTunnels++
@@ -1303,8 +1400,19 @@ func (e *Engine) Summary() models.DashboardSummary {
 }
 
 func (e *Engine) BroadcastState() {
+	showExt := e.Store.GetSettings().DiscoverExternalTunnels
+	allTuns := e.Store.ListTunnels()
+	tuns := allTuns
+	if !showExt {
+		tuns = make([]*models.Tunnel, 0, len(allTuns))
+		for _, t := range allTuns {
+			if !t.Discovered {
+				tuns = append(tuns, t)
+			}
+		}
+	}
 	e.Hub.Broadcast("summary", e.Summary())
-	e.Hub.Broadcast("topology", tunnel.BuildTopology(e.Store.ListServers(), e.Store.ListTunnels()))
+	e.Hub.Broadcast("topology", tunnel.BuildTopology(e.Store.ListServers(), tuns))
 }
 
 func findTunnelByRef(tunnels []*models.Tunnel, ref string) *models.Tunnel {
