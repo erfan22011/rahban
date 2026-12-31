@@ -1530,7 +1530,7 @@ function renderTopology(topo) {
     pos[nodes[0].id] = { x: 175, y: H / 2 };
     pos[nodes[1].id] = { x: W - 175, y: H / 2 };
   } else {
-    const cx = W / 2, cy = H / 2 + 12, rx = 345, ry = 160;
+    const cx = W / 2, cy = H / 2 + 12, rx = 320, ry = 162;
     nodes.forEach((n, i) => {
       const angle = (2 * Math.PI * i) / Math.max(1, nodes.length) - Math.PI / 2;
       pos[n.id] = { x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) };
@@ -1613,24 +1613,24 @@ function renderTopology(topo) {
       const bw = Math.max(134, badgeText.length * 5.9 + 22);
       const bh = 23;
 
-      // Synced collision-free placement so labels NEVER sit on top of server cards or other labels.
-      const baseLx = Math.max(bw / 2 + 8, Math.min(W - bw / 2 - 8, lx));
-      const baseLy = Math.max(bh / 2 + 8, Math.min(H - bh / 2 - 8, ly));
+      // Stack labels cleanly in one centered vertical column per pair right in the open gap between the two cards.
+      const midX = (startX + endX) / 2;
+      const midY = (startY + endY) / 2;
+      const stackY = midY + (idx - (total - 1) / 2) * 30;
+      lx = Math.max(bw / 2 + 10, Math.min(W - bw / 2 - 10, midX));
+      ly = Math.max(bh / 2 + 10, Math.min(H - bh / 2 - 10, stackY));
+      const baseLx = lx, baseLy = ly;
       let chosenX = baseLx, chosenY = baseLy;
       let chosenBox = { x1: baseLx - bw / 2 - 3, y1: baseLy - bh / 2 - 3, x2: baseLx + bw / 2 + 3, y2: baseLy + bh / 2 + 3 };
-      const xShifts = [0, -70, 70, -140, 140];
-      outer: for (let xi = 0; xi < xShifts.length; xi++) {
-        const tryX = Math.max(bw / 2 + 8, Math.min(W - bw / 2 - 8, baseLx + xShifts[xi]));
-        for (let yi = 0; yi < 14; yi++) {
-          const dir = yi % 2 === 0 ? 1 : -1;
-          const mag = Math.ceil(yi / 2) * 30;
-          const tryY = Math.max(bh / 2 + 8, Math.min(H - bh / 2 - 8, baseLy + (yi === 0 ? 0 : dir * mag)));
-          const cand = { x1: tryX - bw / 2 - 3, y1: tryY - bh / 2 - 3, x2: tryX + bw / 2 + 3, y2: tryY + bh / 2 + 3 };
+      if (obstacles.some((o) => overlaps(chosenBox, o))) {
+        const yShifts = [30, -30, 60, -60, 90, -90];
+        for (let yi = 0; yi < yShifts.length; yi++) {
+          const tryY = Math.max(bh / 2 + 10, Math.min(H - bh / 2 - 10, baseLy + yShifts[yi]));
+          const cand = { x1: baseLx - bw / 2 - 3, y1: tryY - bh / 2 - 3, x2: baseLx + bw / 2 + 3, y2: tryY + bh / 2 + 3 };
           if (!obstacles.some((o) => overlaps(cand, o))) {
-            chosenX = tryX;
             chosenY = tryY;
             chosenBox = cand;
-            break outer;
+            break;
           }
         }
       }
