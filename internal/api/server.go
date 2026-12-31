@@ -3916,6 +3916,26 @@ func (s *Server) handleAgentCommandResult(w http.ResponseWriter, r *http.Request
 		Details:  evDetails,
 		Actor:    "agent:" + certCN,
 	})
+	// Auto-escalate missing systemd unit on managed tunnels to a real dual-endpoint redeploy.
+	if cmd.Action == "restart_service" && in.Status == "failed" && strings.Contains(strings.ToLower(cmd.Result), "not found") {
+		if tid := strings.TrimSpace(cmd.Params["rahban_id"]); tid != "" {
+			if t, tok := s.engine.Store.GetTunnel(tid); tok && !t.Discovered && !t.Disabled {
+				redeployIDs := s.dispatchTunnelDeploy(t, "tunnel_update")
+				if len(redeployIDs) > 0 {
+					s.engine.RecordEvent(models.Event{
+						Type:     "tunnel_recovery_redeploy",
+						Severity: "warning",
+						Category: models.FailTunnel,
+						ServerID: certCN,
+						TunnelID: t.ID,
+						Message:  fmt.Sprintf("خودترمیمی هوشمند: سرویس تانل %s پیدا نشد — درخواست بازسازی خودکار روی %d سرور صادر شد", t.Name, len(redeployIDs)),
+						Details:  cmd.Result,
+						Actor:    "self-healing-engine",
+					})
+				}
+			}
+		}
+	}
 	s.engine.BroadcastState()
 	writeJSON(w, http.StatusOK, map[string]string{"status": "recorded"})
 }
