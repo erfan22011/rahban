@@ -1516,56 +1516,57 @@ function renderTopology(topo) {
 
   const CARD_W = 240, CARD_H = 122;
   const HALF_W = CARD_W / 2, HALF_H = CARD_H / 2;
-  const W = 1080;
 
   // Lookup live Tx/Rx Mbps from lastServersCache so node cards display real upload/download rates.
   const srvById = {};
   (lastServersCache || []).forEach((s) => { if (s && s.id) srvById[s.id] = s; });
 
-  // Group parallel edges between same pair first so we can expand height cleanly if dense.
+  // Group parallel edges between same pair first so we can expand canvas cleanly if dense.
   const pairGroups = {};
   edges.forEach((e) => {
     const key = [e.source, e.target].sort().join("|");
     (pairGroups[key] = pairGroups[key] || []).push(e);
   });
   const maxParallel = Math.max(1, ...Object.values(pairGroups).map((g) => g.length));
-  const H = Math.max(540, 440 + Math.max(0, maxParallel - 2) * 56);
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
 
-  // Smart tier layout: Transit/Foreign nodes on top row, Iran/Entry nodes on bottom row.
   const isIranNode = (n) => {
     const srv = srvById[n.id];
     const loc = String(srv?.location || n.location || "").toLowerCase();
     const reg = String(srv?.region || n.region || "").toLowerCase();
     const role = String(n.role || "").toLowerCase();
-    return loc === "iran" || reg.includes("iran") || role === "primary" && (String(n.ip || "").startsWith("89.") || String(n.ip || "").startsWith("212.") || String(n.ip || "").startsWith("5."));
+    return loc === "iran" || reg.includes("iran") || (role === "primary" && (String(n.ip || "").startsWith("89.") || String(n.ip || "").startsWith("212.") || String(n.ip || "").startsWith("5.")));
   };
 
+  const topNodes = nodes.filter((n) => !isIranNode(n));
+  const botNodes = nodes.filter((n) => isIranNode(n));
+  const maxTier = Math.max(topNodes.length, botNodes.length, 1);
+  const W = Math.max(1080, maxTier * (CARD_W + 52) + 80);
+  const H = Math.max(540, 440 + Math.max(0, maxParallel - 2) * 56);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+
+  // Smart tier layout: Transit/Foreign nodes on top row, Iran/Entry nodes on bottom row (guaranteed card-to-card spacing).
   const pos = {};
   if (nodes.length === 1) {
     pos[nodes[0].id] = { x: W / 2, y: H / 2 };
   } else if (nodes.length === 2) {
-    pos[nodes[0].id] = { x: 175, y: H / 2 };
-    pos[nodes[1].id] = { x: W - 175, y: H / 2 };
+    pos[nodes[0].id] = { x: 185, y: H / 2 };
+    pos[nodes[1].id] = { x: W - 185, y: H / 2 };
+  } else if (topNodes.length > 0 && botNodes.length > 0) {
+    const placeRow = (row, y) => {
+      const span = W - 120;
+      const step = span / row.length;
+      row.forEach((n, i) => {
+        pos[n.id] = { x: 60 + step * (i + 0.5), y };
+      });
+    };
+    placeRow(topNodes, 88);
+    placeRow(botNodes, H - 88);
   } else {
-    const topNodes = nodes.filter((n) => !isIranNode(n));
-    const botNodes = nodes.filter((n) => isIranNode(n));
-    if (topNodes.length > 0 && botNodes.length > 0) {
-      topNodes.forEach((n, i) => {
-        const step = (W - 220) / (topNodes.length + 1);
-        pos[n.id] = { x: 110 + step * (i + 1), y: 86 };
-      });
-      botNodes.forEach((n, i) => {
-        const step = (W - 140) / (botNodes.length + 1);
-        pos[n.id] = { x: 70 + step * (i + 1), y: H - 86 };
-      });
-    } else {
-      const cx = W / 2, cy = H / 2, rx = 365, ry = (H - 180) / 2;
-      nodes.forEach((n, i) => {
-        const angle = (2 * Math.PI * i) / Math.max(1, nodes.length) - Math.PI / 2;
-        pos[n.id] = { x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) };
-      });
-    }
+    const cx = W / 2, cy = H / 2, rx = (W - CARD_W - 80) / 2, ry = (H - CARD_H - 60) / 2;
+    nodes.forEach((n, i) => {
+      const angle = (2 * Math.PI * i) / Math.max(1, nodes.length) - Math.PI / 2;
+      pos[n.id] = { x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) };
+    });
   }
 
   // Track occupied boxes (all server cards with safety margin) for guaranteed ZERO-OVERLAP pill placement.
@@ -1579,14 +1580,11 @@ function renderTopology(topo) {
     <defs>
       <style>
         @keyframes rbDashFlow { to { stroke-dashoffset: -36; } }
-        @keyframes rbDashRev  { to { stroke-dashoffset: 36; } }
-        @keyframes rbPulse    { 0%, 100% { r: 5; opacity: 1; } 50% { r: 8.5; opacity: 0.35; } }
         .rb-flow-line { animation: rbDashFlow 1.6s linear infinite; }
         .rb-edge-group { transition: opacity .22s ease; cursor: pointer; }
         .rb-edge-group:hover .rb-edge-path { stroke-width: 4.2 !important; filter: url(#topo-glow); }
-        .rb-pill-group { transition: transform .18s ease, opacity .2s ease; cursor: pointer; }
-        .rb-pill-group:hover rect { stroke-width: 2.2 !important; filter: url(#topo-shadow); }
-        .rb-pulse-ring { animation: rbPulse 2.1s ease-in-out infinite; }
+        .rb-pill-group { transition: opacity .2s ease; cursor: pointer; }
+        .rb-pill-group:hover rect { stroke-width: 2.2 !important; }
       </style>
       <pattern id="topo-grid" width="32" height="32" patternUnits="userSpaceOnUse">
         <path d="M 32 0 L 0 0 0 32" fill="none" stroke="rgba(148,163,184,0.11)" stroke-width="1"/>
@@ -1596,7 +1594,7 @@ function renderTopology(topo) {
         <stop offset="0%" stop-color="rgba(15,23,42,0.03)"/>
         <stop offset="100%" stop-color="rgba(56,189,248,0.05)"/>
       </linearGradient>
-      <filter id="topo-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <filter id="topo-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}">
         <feGaussianBlur stdDeviation="3" result="blur"/>
         <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
       </filter>
@@ -1681,26 +1679,34 @@ function renderTopology(topo) {
       const lossTxt = `${Number(e.packet_loss_percent || 0).toFixed(0)}%`;
       const bwTxt = mbps > 0 ? ` • ⇅${mbps.toFixed(1)}Mb` : "";
       const pillLabel = `${shortType(e.type)}  ${rttTxt}  L:${lossTxt}${bwTxt}`;
-      const bw = Math.max(146, (pillLabel.length + roleTag.length) * 5.9 + 34);
+      const tagW = roleTag.length > 4 ? 46 : 36;
+      const bw = Math.max(162, pillLabel.length * 6.0 + tagW + 22);
       const bh = 26;
 
-      // Guaranteed zero-overlap placement solver against cards AND previously placed pills.
-      lx = Math.max(bw / 2 + 10, Math.min(W - bw / 2 - 10, lx));
-      ly = Math.max(bh / 2 + 10, Math.min(H - bh / 2 - 10, ly));
-      let box = { x1: lx - bw / 2 - 4, y1: ly - bh / 2 - 4, x2: lx + bw / 2 + 4, y2: ly + bh / 2 + 4 };
-      for (let step = 0; step < 36; step++) {
-        if (!obstacles.some((o) => overlaps(box, o))) break;
-        const dir = step % 2 === 0 ? 1 : -1;
-        const mag = Math.ceil((step + 1) / 2) * 30;
-        const tryY = Math.max(bh / 2 + 12, Math.min(H - bh / 2 - 12, ly + dir * mag));
-        box = { x1: lx - bw / 2 - 4, y1: tryY - bh / 2 - 4, x2: lx + bw / 2 + 4, y2: tryY + bh / 2 + 4 };
-        if (step === 18) {
-          // Fallback: nudge horizontally toward open center space
-          lx = Math.max(bw / 2 + 14, Math.min(W - bw / 2 - 14, W / 2 + (idx % 2 === 0 ? -120 : 120)));
+      // Guaranteed synced 2D placement solver against cards AND previously placed pills.
+      const baseLx = Math.max(bw / 2 + 10, Math.min(W - bw / 2 - 10, lx));
+      const baseLy = Math.max(bh / 2 + 10, Math.min(H - bh / 2 - 10, ly));
+      const xShifts = [0, -140, 140, -260, 260];
+      let chosenX = baseLx, chosenY = baseLy;
+      let chosenBox = { x1: baseLx - bw / 2 - 4, y1: baseLy - bh / 2 - 4, x2: baseLx + bw / 2 + 4, y2: baseLy + bh / 2 + 4 };
+      outer: for (let xi = 0; xi < xShifts.length; xi++) {
+        const tryX = Math.max(bw / 2 + 10, Math.min(W - bw / 2 - 10, baseLx + xShifts[xi]));
+        for (let yi = 0; yi < 16; yi++) {
+          const dir = yi % 2 === 0 ? 1 : -1;
+          const mag = Math.ceil(yi / 2) * 36;
+          const tryY = Math.max(bh / 2 + 12, Math.min(H - bh / 2 - 12, baseLy + (yi === 0 ? 0 : dir * mag)));
+          const cand = { x1: tryX - bw / 2 - 4, y1: tryY - bh / 2 - 4, x2: tryX + bw / 2 + 4, y2: tryY + bh / 2 + 4 };
+          if (!obstacles.some((o) => overlaps(cand, o))) {
+            chosenX = tryX;
+            chosenY = tryY;
+            chosenBox = cand;
+            break outer;
+          }
         }
       }
-      ly = (box.y1 + box.y2) / 2;
-      obstacles.push(box);
+      lx = chosenX;
+      ly = chosenY;
+      obstacles.push(chosenBox);
 
       edgeLinesSvg += `
         <g class="rb-edge-group" data-edge="${esc(e.id || idx)}">
@@ -1713,9 +1719,9 @@ function renderTopology(topo) {
       edgeLabelsSvg += `
         <g class="rb-pill-group" direction="ltr" data-pill="${esc(e.id || idx)}">
           <rect x="${(lx - bw / 2).toFixed(1)}" y="${(ly - bh / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh}" rx="13" fill="var(--surface)" stroke="${color}" stroke-width="1.4" filter="url(#topo-shadow)" />
-          <rect x="${(lx - bw / 2 + 5).toFixed(1)}" y="${(ly - 8.5).toFixed(1)}" width="34" height="17" rx="8.5" fill="${tagBg}" />
-          <text x="${(lx - bw / 2 + 22).toFixed(1)}" y="${(ly + 3.5).toFixed(1)}" fill="${color}" font-size="9" font-weight="700" text-anchor="middle">${roleTag}</text>
-          <text x="${(lx + 17).toFixed(1)}" y="${(ly + 3.8).toFixed(1)}" fill="${isDown ? "#ef4444" : "var(--text)"}" font-size="10" font-weight="600" text-anchor="middle">${esc(pillLabel)}</text>
+          <rect x="${(lx - bw / 2 + 5).toFixed(1)}" y="${(ly - 8.5).toFixed(1)}" width="${tagW}" height="17" rx="8.5" fill="${tagBg}" />
+          <text x="${(lx - bw / 2 + 5 + tagW / 2).toFixed(1)}" y="${(ly + 3.5).toFixed(1)}" fill="${color}" font-size="9" font-weight="700" text-anchor="middle">${roleTag}</text>
+          <text x="${(lx - bw / 2 + tagW + 10 + (bw - tagW - 16) / 2).toFixed(1)}" y="${(ly + 3.8).toFixed(1)}" fill="${isDown ? "#ef4444" : "var(--text)"}" font-size="10" font-weight="600" text-anchor="middle">${esc(pillLabel)}</text>
         </g>`;
     });
   });
@@ -1734,7 +1740,7 @@ function renderTopology(topo) {
     const leftX = p.x - HALF_W;
     const topY = p.y - HALF_H;
     const pulse = (n.status !== "failed" && n.status !== "unknown")
-      ? `<circle class="rb-pulse-ring" cx="${leftX + 20}" cy="${topY + 24}" r="5" fill="${stroke}" opacity="0.5"/>` : "";
+      ? `<circle cx="${leftX + 20}" cy="${topY + 24}" r="5" fill="${stroke}" opacity="0.45"><animate attributeName="r" values="5;9;5" dur="2.1s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.5;0.08;0.5" dur="2.1s" repeatCount="indefinite"/></circle>` : "";
     return `
       <g direction="ltr" filter="url(#topo-shadow)">
         <rect x="${leftX}" y="${topY}" width="${CARD_W}" height="${CARD_H}" rx="15" fill="var(--surface)" stroke="${stroke}" stroke-width="2" />
