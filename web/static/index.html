@@ -328,8 +328,8 @@
             <div class="card kpi-card"><div class="kpi-label" id="ta-lbl-ovh">پهنای باند تانل‌ها</div><div class="kpi-val" dir="ltr" id="ta-total-tun">0.00 Mbps</div></div>
             <div class="card kpi-card">
               <div class="kpi-label" id="ta-lbl-anom" style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-                <span>جمع ترافیک 3X-UI</span>
-                <button type="button" class="btn btn-sm" id="btn-ta-xui-toggle" onclick="toggleXUIMonitor()" style="padding:2px 8px;font-size:11px;">روشن کردن</button>
+                <span id="ta-lbl-anom-text">جمع ترافیک 3X-UI</span>
+                <button type="button" class="btn btn-sm" id="btn-ta-xui-toggle" style="padding:2px 8px;font-size:11px;">روشن کردن</button>
               </div>
               <div class="kpi-val" dir="ltr" id="ta-total-xui">خاموش</div>
             </div>
@@ -337,7 +337,7 @@
           <div class="card" style="margin-bottom:14px;">
             <div class="card-head">
               <h3 style="margin:0;">پایش زنده و خودکار ترافیک سرورها و تانل‌ها</h3>
-              <button class="btn btn-sm" type="button" onclick="loadTrafficAudit()">بروزرسانی زنده</button>
+              <button class="btn btn-sm" type="button" id="btn-ta-live-refresh">بروزرسانی زنده</button>
             </div>
             <div class="table-wrap">
               <table>
@@ -349,8 +349,8 @@
           <details class="card" id="traffic-audit-card">
             <summary style="cursor:pointer;font-weight:600;padding:4px 0;display:flex;align-items:center;justify-content:space-between;gap:10px;">
               <span>مقایسه اختیاری فاکتور دیتاسنتر و محاسبه ضریب (ثبت دستی)</span>
-              <label class="checkbox-row" onclick="event.stopPropagation();" style="font-size:12px;font-weight:500;">
-                <input type="checkbox" id="dc-billing-alert-toggle" onchange="toggleDCBillingAlert(this.checked)" />
+              <label class="checkbox-row" id="dc-billing-alert-label" style="font-size:12px;font-weight:500;">
+                <input type="checkbox" id="dc-billing-alert-toggle" />
                 <span>هشدار ضریب دیتاسنتر</span>
               </label>
             </summary>
@@ -413,7 +413,7 @@
             </div>
             <div style="display:flex;gap:8px;align-items:center;">
               <span class="pill pill-warn" id="xui-status-pill">خاموش</span>
-              <button class="btn btn-primary btn-sm" id="btn-xui-toggle" type="button" onclick="toggleXUIMonitor()">روشن کردن</button>
+              <button class="btn btn-primary btn-sm" id="btn-xui-toggle" type="button">روشن کردن</button>
               <button class="btn btn-sm" id="btn-detect-xui" type="button">شناسایی خودکار</button>
             </div>
           </div>
@@ -421,14 +421,14 @@
           <form id="xui-form" class="stack-form" autocomplete="off">
             <div class="form-row" style="margin-top:0;margin-bottom:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
               <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
-                <label class="checkbox-row" style="font-weight:600;"><input type="checkbox" name="enabled" id="xui-enabled-toggle" onchange="toggleXUIMonitor(this.checked)" /> فعال‌سازی پایش همزمان تمام پنل‌های 3X-UI</label>
-                <select id="xui-server-filter" onchange="renderXUIInbounds(lastXUIInbounds, lastXUIEnabled)" style="min-width:170px;display:none;">
+                <label class="checkbox-row" style="font-weight:600;"><input type="checkbox" name="enabled" id="xui-enabled-toggle" /> فعال‌سازی پایش همزمان تمام پنل‌های 3X-UI</label>
+                <select id="xui-server-filter" style="min-width:170px;display:none;">
                   <option value="all">همه سرورها</option>
                 </select>
                 <label class="checkbox-row" style="display:none;"><input type="checkbox" name="dry_run" /> حالت Dry-Run</label>
               </div>
               <div style="display:flex;gap:8px;">
-                <button class="btn btn-sm" id="btn-xui-refresh" type="button" onclick="refreshXUIInbounds()">بروزرسانی جدول</button>
+                <button class="btn btn-sm" id="btn-xui-refresh" type="button">بروزرسانی جدول</button>
                 <button class="btn btn-primary btn-sm" type="submit">سینک و دریافت اینباندها</button>
               </div>
             </div>
@@ -963,6 +963,6 @@
       </div>
     </div>
   </div>
-  <script src="app.js?v=20261231v46"></script>
+  <script src="app.js?v=20261231v47"></script>
 </body>
 </html>

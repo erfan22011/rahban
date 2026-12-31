@@ -274,7 +274,7 @@ function applyThemeAndLang() {
   setText("#ta-lbl-real", "ورودی زنده سرورها (Rx)", "Live Server Rx");
   setText("#ta-lbl-raw", "خروجی زنده سرورها (Tx)", "Live Server Tx");
   setText("#ta-lbl-ovh", "پهنای باند تانل‌ها", "Tunnel Throughput");
-  setText("#ta-lbl-anom", "جمع ترافیک 3X-UI", "Total 3X-UI Traffic");
+  setText("#ta-lbl-anom-text", "جمع ترافیک 3X-UI", "Total 3X-UI Traffic");
   setText("#ta-submit-btn", "ثبت و محاسبه", "Record & Audit");
   const cfHeads = document.querySelectorAll("#tab-cloudflare h3");
   if (cfHeads[0]) cfHeads[0].textContent = en ? "DNS Accounts (Cloudflare & ArvanCloud)" : "حساب‌های DNS (Cloudflare & ArvanCloud)";
@@ -2341,7 +2341,7 @@ function renderXUIInbounds(list, enabled) {
     const panelTag = it.panel_path ? `<div class="muted" dir="ltr" style="font-size:10px;">${esc(it.panel_path)}</div>` : "";
     return `
     <tr>
-      <td style="text-align:center;"><input type="checkbox" ${checked ? "checked" : ""} onchange="toggleXUIInboundSelection('${esc(key)}', this.checked)" /></td>
+      <td style="text-align:center;"><input type="checkbox" class="xui-inbound-chk" data-key="${esc(key)}" ${checked ? "checked" : ""} /></td>
       <td style="text-align:right;"><strong>${esc(it.server_name || "Core")}</strong>${it.server_ip ? ` <span class="muted" dir="ltr" style="font-size:11px;">${esc(it.server_ip)}</span>` : ""}${panelTag}</td>
       <td style="text-align:right;">${esc(it.remark)} ${it.simulated ? '<span class="pill pill-warn">Sim</span>' : ''}</td>
       <td style="text-align:center;" dir="ltr">${esc(it.protocol)}</td>
@@ -3182,6 +3182,20 @@ async function syncDiscoverExtToggle() {
 document.querySelector('[data-tab="tunnels"]')?.addEventListener("click", syncDiscoverExtToggle);
 setTimeout(syncDiscoverExtToggle, 400);
 document.getElementById("btn-opt-inspect")?.addEventListener("click", inspectOptimize);
+document.getElementById("btn-ta-xui-toggle")?.addEventListener("click", () => toggleXUIMonitor());
+document.getElementById("btn-xui-toggle")?.addEventListener("click", () => toggleXUIMonitor());
+document.getElementById("btn-xui-refresh")?.addEventListener("click", refreshXUIInbounds);
+document.getElementById("btn-ta-live-refresh")?.addEventListener("click", loadTrafficAudit);
+document.getElementById("xui-enabled-toggle")?.addEventListener("change", (ev) => toggleXUIMonitor(Boolean(ev.target.checked)));
+document.getElementById("xui-server-filter")?.addEventListener("change", () => renderXUIInbounds(lastXUIInbounds, lastXUIEnabled));
+document.getElementById("dc-billing-alert-label")?.addEventListener("click", (ev) => ev.stopPropagation());
+document.getElementById("dc-billing-alert-toggle")?.addEventListener("change", (ev) => toggleDCBillingAlert(Boolean(ev.target.checked)));
+document.getElementById("xui-tbody")?.addEventListener("change", (ev) => {
+  const target = ev.target;
+  if (target && target.classList && target.classList.contains("xui-inbound-chk")) {
+    toggleXUIInboundSelection(target.dataset.key || "", Boolean(target.checked));
+  }
+});
 document.getElementById("btn-opt-apply")?.addEventListener("click", applyOptimize);
 document.getElementById("btn-opt-rollback")?.addEventListener("click", rollbackOptimize);
 
