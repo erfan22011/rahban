@@ -364,7 +364,9 @@ func Run(cfg Config) error {
 					if rerr != nil {
 						return
 					}
-					if n < 8 || !strings.EqualFold(src.String(), cfg.PeerIPv6) {
+					srcIP := net.ParseIP(src.String())
+					peerIP := net.ParseIP(cfg.PeerIPv6)
+					if n < 8 || srcIP == nil || peerIP == nil || !srcIP.Equal(peerIP) {
 						continue
 					}
 					t := buf[0]
@@ -380,6 +382,15 @@ func Run(cfg Config) error {
 
 	if len(carriers) == 0 {
 		return errors.New("no carriers could be initialized")
+	}
+	// Seed txSeq from wall-clock nanoseconds so a single-side restart stays monotonic
+	// and never triggers false anti-replay drops on the surviving peer.
+	initSeq := uint64(time.Now().UnixNano())
+	if initSeq == 0 {
+		initSeq = 1
+	}
+	for _, c := range carriers {
+		c.txSeq.Store(initSeq)
 	}
 
 	// 4. Periodic health probe per carrier (1s) + status log (4s)

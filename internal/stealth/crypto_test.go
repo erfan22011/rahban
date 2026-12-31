@@ -2,6 +2,7 @@ package stealth
 
 import (
 	"crypto/hmac"
+	"crypto/sha256"
 	"net"
 	"testing"
 )
@@ -12,6 +13,13 @@ func TestComputeAuthTagAndAEADRoundTrip(t *testing.T) {
 	t2 := computeAuthTag("psk-two", salt)
 	if hmac.Equal(t1, t2) {
 		t.Fatal("auth tags must differ for different PSKs")
+	}
+	// Domain separation: auth tag sent on wire must NEVER equal derived AES-256-GCM key.
+	h := hmac.New(sha256.New, []byte("psk-one"))
+	h.Write([]byte("rahban-stealth:aead:v2:"))
+	h.Write(salt)
+	if hmac.Equal(t1, h.Sum(nil)) {
+		t.Fatal("auth tag must be domain-separated from AEAD encryption key")
 	}
 	c1, c2 := net.Pipe()
 	defer c1.Close()

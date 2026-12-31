@@ -365,6 +365,7 @@ func bridgeStreamTCP(st *muxStream, tcpConn net.Conn) {
 
 func computeAuthTag(psk string, nonce []byte) []byte {
 	mac := hmac.New(sha256.New, []byte(psk))
+	mac.Write([]byte("rahban-stealth:auth:v2:"))
 	mac.Write(nonce)
 	return mac.Sum(nil)
 }
@@ -386,6 +387,7 @@ func newAEADConn(c net.Conn, psk string, salt []byte) (*aeadConn, error) {
 		_ = tcp.SetWriteBuffer(4 << 20)
 	}
 	h := hmac.New(sha256.New, []byte(psk))
+	h.Write([]byte("rahban-stealth:aead:v2:"))
 	h.Write(salt)
 	key := h.Sum(nil)
 	blk, err := aes.NewCipher(key)
