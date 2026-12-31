@@ -2061,6 +2061,9 @@ func (s *Server) handleApplyGlobalTunnel(w http.ResponseWriter, r *http.Request,
 	var in struct {
 		TunnelID       string            `json:"tunnel_id"`
 		TunnelType     models.TunnelType `json:"tunnel_type"`
+		TunnelMode     string            `json:"tunnel_mode"` // primary (default) | concurrent | backup
+		FailoverGroup  string            `json:"failover_group"`
+		Priority       int               `json:"priority"`
 		SourceServerID string            `json:"source_server_id"`
 		TargetServerID string            `json:"target_server_id"`
 		LocalEndpoint  string            `json:"local_endpoint"`
@@ -2316,6 +2319,20 @@ func (s *Server) handleApplyGlobalTunnel(w http.ResponseWriter, r *http.Request,
 				}
 			}
 		}
+		mode := strings.ToLower(strings.TrimSpace(in.TunnelMode))
+		if mode != "concurrent" && mode != "backup" {
+			mode = "primary"
+		}
+		isPrimary := mode == "primary"
+		isBackup := mode == "backup"
+		prio := in.Priority
+		if prio <= 0 {
+			if isBackup {
+				prio = 20
+			} else {
+				prio = 10
+			}
+		}
 		newTun := &models.Tunnel{
 			ID:              security.NewID("tun"),
 			Name:            fmt.Sprintf("%s (%s)", strings.ToUpper(string(selectedType)), strings.TrimSpace(in.InterfaceName)),
@@ -2327,11 +2344,13 @@ func (s *Server) handleApplyGlobalTunnel(w http.ResponseWriter, r *http.Request,
 			RemoteEndpoint:  strings.TrimSpace(in.RemoteEndpoint),
 			TunnelPort:      tunPort,
 			Ports:           cleanPorts,
+			FailoverGroup:   strings.TrimSpace(in.FailoverGroup),
+			Priority:        prio,
 			RoutingDeps:     in.RoutingDeps,
 			Disabled:        false,
 			Status:          models.TunnelUnknown,
-			IsPrimary:       true,
-			IsBackup:        false,
+			IsPrimary:       isPrimary,
+			IsBackup:        isBackup,
 			AutoHealEnabled: true,
 			LastVerified:    time.Now().UTC(),
 		}

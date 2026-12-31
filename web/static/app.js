@@ -1220,9 +1220,13 @@ function buildGlobalTunnelPayload(dryRun) {
   const f = new FormData(document.getElementById("global-tunnel-form"));
   const routesRaw = String(f.get("routing_deps") || "").trim();
   const routing_deps = routesRaw ? routesRaw.split(",").map((s) => s.trim()).filter(Boolean) : [];
+  const tunnel_mode = String(f.get("tunnel_mode") || "primary").trim() || "primary";
   return {
     tunnel_id: String(f.get("tunnel_id") || ""),
     tunnel_type: String(f.get("tunnel_type") || ""),
+    tunnel_mode,
+    failover_group: String(f.get("failover_group") || "").trim(),
+    priority: Number(f.get("priority") || (tunnel_mode === "backup" ? 20 : 10)),
     source_server_id: String(f.get("source_server_id") || ""),
     target_server_id: String(f.get("target_server_id") || ""),
     local_endpoint: String(f.get("local_endpoint") || "").trim(),
@@ -1233,6 +1237,30 @@ function buildGlobalTunnelPayload(dryRun) {
     dry_run: dryRun,
   };
 }
+
+function setWizardTunnelMode(mode) {
+  const m = (mode === "concurrent" || mode === "backup") ? mode : "primary";
+  const hidden = document.getElementById("gt-mode");
+  if (hidden) hidden.value = m;
+  document.querySelectorAll("#gt-mode-tabs [data-gt-mode]").forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-gt-mode") === m);
+  });
+  const extra = document.getElementById("gt-mode-extra");
+  const hint = document.getElementById("gt-mode-hint");
+  const prioEl = document.getElementById("gt-priority");
+  if (extra) extra.classList.toggle("hidden", m === "primary");
+  if (prioEl) prioEl.value = m === "backup" ? "20" : "10";
+  if (hint) {
+    hint.textContent = m === "concurrent"
+      ? "حالت همزمان: تانل موازی روی همان پورت‌های کانفیگ با پروتکل یا ترنسپورت متفاوت به سرور خارج ساخته می‌شود."
+      : m === "backup"
+        ? "حالت پشتیبان (Standby): با پروتکل یا ترنسپورت متفاوت ساخته می‌شود و در صورت قطع تانل اصلی خودکار فعال می‌گردد."
+        : "حالت پیش‌فرض: ساخت تانل اصلی بین دو سرور انتخاب‌شده.";
+  }
+}
+document.querySelectorAll("#gt-mode-tabs [data-gt-mode]").forEach((btn) => {
+  btn.addEventListener("click", () => setWizardTunnelMode(btn.getAttribute("data-gt-mode")));
+});
 
 async function testGlobalTunnel() {
   const previewEl = document.getElementById("global-tunnel-preview");
@@ -2814,6 +2842,7 @@ document.getElementById("concurrent-tunnel-form")?.addEventListener("submit", as
 });
 
 function openTunnelWizardModal() {
+  setWizardTunnelMode("primary");
   document.getElementById("tunnel-wizard-modal")?.classList.remove("hidden");
   document.body.style.overflow = "hidden";
 }
