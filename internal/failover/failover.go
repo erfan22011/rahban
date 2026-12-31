@@ -27,6 +27,9 @@ func NewEngine() *Engine {
 // A server is only considered healthy when heartbeat, service, and tunnel checks pass
 // within latency and packet-loss thresholds.
 func (e *Engine) EvaluateServerHealth(s *models.Server, policy models.FailoverPolicy) bool {
+	if !s.LastHeartbeat.IsZero() && time.Since(s.LastHeartbeat) > 90*time.Second {
+		return false
+	}
 	if s.Metrics.RecordedAt.IsZero() {
 		// UNKNOWN / missing metrics must NEVER be treated as healthy.
 		return false
