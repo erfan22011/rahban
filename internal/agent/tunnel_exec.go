@@ -638,8 +638,16 @@ WantedBy=multi-user.target
 				tunIface = tunIface[:15]
 			}
 		}
-		args := fmt.Sprintf("-side %s -dir %s -mode %s -tun %s -cidr %s -mtu 1360 -peer4 %s -psk %s",
-			side, dirMode, l3Mode, tunIface, tunCIDR, remoteIP, psk)
+		pskDir := "/etc/rahban/stealth"
+		if err := os.MkdirAll(pskDir, 0o700); err != nil {
+			return CommandResult{Status: "failed", ErrText: err.Error()}
+		}
+		pskPath := filepath.Join(pskDir, "l3-"+idRaw+".psk")
+		if err := os.WriteFile(pskPath, []byte(psk+"\n"), 0o600); err != nil {
+			return CommandResult{Status: "failed", ErrText: err.Error()}
+		}
+		args := fmt.Sprintf("-side %s -dir %s -mode %s -tun %s -cidr %s -mtu 1360 -peer4 %s -psk-file %s",
+			side, dirMode, l3Mode, tunIface, tunCIDR, remoteIP, pskPath)
 		unitName := fmt.Sprintf("rahban-stealth-l3-%s.service", idRaw)
 		unit := fmt.Sprintf(`[Unit]
 Description=Rahban-Stealth-L3 GRE+ICMP Encrypted TUN (%s)
@@ -715,8 +723,16 @@ WantedBy=multi-user.target
 		if ip := net.ParseIP(remoteIP); ip != nil {
 			target = net.JoinHostPort(ip.String(), strconv.Itoa(portNum))
 		}
-		args := fmt.Sprintf("-mode dual -side %s -dir %s -listen :%d -psk %s -ip %s -pool %d",
-			side, dirMode, portNum, psk, ipMode, poolNum)
+		pskDir := "/etc/rahban/stealth"
+		if err := os.MkdirAll(pskDir, 0o700); err != nil {
+			return CommandResult{Status: "failed", ErrText: err.Error()}
+		}
+		pskPath := filepath.Join(pskDir, "l4-"+idRaw+".psk")
+		if err := os.WriteFile(pskPath, []byte(psk+"\n"), 0o600); err != nil {
+			return CommandResult{Status: "failed", ErrText: err.Error()}
+		}
+		args := fmt.Sprintf("-mode dual -side %s -dir %s -listen :%d -psk-file %s -ip %s -pool %d",
+			side, dirMode, portNum, pskPath, ipMode, poolNum)
 		if target != "" {
 			args += " -targets " + target
 		}

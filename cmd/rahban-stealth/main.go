@@ -3,11 +3,23 @@ package main
 import (
 	"flag"
 	"log"
+	"os"
 	"strings"
 	"time"
 
 	"sentinel/internal/stealth"
 )
+
+func loadPSK(pskFlag, pskFile string) string {
+	if strings.TrimSpace(pskFile) != "" {
+		b, err := os.ReadFile(strings.TrimSpace(pskFile))
+		if err != nil {
+			log.Fatalf("failed to read -psk-file: %v", err)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	return strings.TrimSpace(pskFlag)
+}
 
 func main() {
 	mode := flag.String("mode", "dual", "dual | server | client | bench")
@@ -16,6 +28,7 @@ func main() {
 	listen := flag.String("listen", "", "dual-stack listen address e.g. :24443")
 	targets := flag.String("targets", "", "comma-separated peer endpoints e.g. v4:24443,[v6]:24443")
 	psk := flag.String("psk", "", "shared secret key")
+	pskFile := flag.String("psk-file", "", "path to 0600 file containing shared secret key")
 	ipMode := flag.String("ip", "dual", "dual | v4 | v6")
 	pool := flag.Int("pool", 4, "connections per reachable family per direction")
 	fwd := flag.String("fwd", "", "optional localPort=targetHost:targetPort")
@@ -26,10 +39,11 @@ func main() {
 	streams := flag.Int("streams", 4, "parallel streams (bench)")
 	flag.Parse()
 
+	secret := loadPSK(*psk, *pskFile)
 	switch strings.ToLower(*mode) {
 	case "dual":
-		if *psk == "" {
-			log.Fatal("-psk is required")
+		if secret == "" {
+			log.Fatal("-psk or -psk-file is required")
 		}
 		var tgts []string
 		if *targets != "" {
@@ -40,7 +54,7 @@ func main() {
 			Direction:  *direction,
 			ListenAddr: *listen,
 			Targets:    tgts,
-			PSK:        *psk,
+			PSK:        secret,
 			IPMode:     *ipMode,
 			Pool:       *pool,
 			FwdSpec:    *fwd,
@@ -50,8 +64,8 @@ func main() {
 			log.Fatal(err)
 		}
 	case "server":
-		if *psk == "" {
-			log.Fatal("-psk is required")
+		if secret == "" {
+			log.Fatal("-psk or -psk-file is required")
 		}
 		l := *listen
 		if l == "" {
@@ -59,14 +73,14 @@ func main() {
 		}
 		if err := stealth.RunServer(stealth.ServerConfig{
 			ListenAddr: l,
-			PSK:        *psk,
+			PSK:        secret,
 			BenchPort:  *benchPort,
 		}); err != nil {
 			log.Fatal(err)
 		}
 	case "client":
-		if *psk == "" || *targets == "" {
-			log.Fatal("-psk and -targets are required")
+		if secret == "" || *targets == "" {
+			log.Fatal("-psk/-psk-file and -targets are required")
 		}
 		f := *fwd
 		if f == "" {
@@ -74,7 +88,7 @@ func main() {
 		}
 		if err := stealth.RunClient(stealth.ClientConfig{
 			Targets: strings.Split(*targets, ","),
-			PSK:     *psk,
+			PSK:     secret,
 			Pool:    *pool,
 			FwdSpec: f,
 			Mode:    strings.ToLower(*ipMode),

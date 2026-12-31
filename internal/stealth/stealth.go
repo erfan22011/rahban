@@ -3,6 +3,7 @@ package stealth
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/ecdh"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -363,42 +364,101 @@ func bridgeStreamTCP(st *muxStream, tcpConn net.Conn) {
 	<-done
 }
 
-func computeAuthTag(psk string, nonce []byte) []byte {
+func computeClientAuthTag(psk string, salt, clientPub []byte) []byte {
 	mac := hmac.New(sha256.New, []byte(psk))
-	mac.Write([]byte("rahban-stealth:auth:v2:"))
-	mac.Write(nonce)
+	mac.Write([]byte("rahban-stealth:cauth:v3:"))
+	mac.Write(salt)
+	mac.Write(clientPub)
 	return mac.Sum(nil)
 }
 
-// aeadConn wraps a raw TCP net.Conn with pure AES-256-GCM encrypted record framing
-// (zero TLS ClientHello fingerprint).
-type aeadConn struct {
-	net.Conn
-	aead    cipher.AEAD
-	writeMu sync.Mutex
-	readMu  sync.Mutex
-	rBuf    []byte
+func computeServerAuthTag(psk string, salt, clientPub, serverPub []byte) []byte {
+	mac := hmac.New(sha256.New, []byte(psk))
+	mac.Write([]byte("rahban-stealth:sauth:v3:"))
+	mac.Write(salt)
+	mac.Write(clientPub)
+	mac.Write(serverPub)
+	return mac.Sum(nil)
 }
 
-func newAEADConn(c net.Conn, psk string, salt []byte) (*aeadConn, error) {
+func deriveDirectionalKey(psk string, shared, salt []byte, label string) []byte {
+	h := hmac.New(sha256.New, []byte(psk))
+	h.Write([]byte(label))
+	h.Write(shared)
+	h.Write(salt)
+	return h.Sum(nil)
+}
+
+func makeCounterNonce(prefix byte, seq uint64) [12]byte {
+	var n [12]byte
+	n[0] = prefix
+	binary.BigEndian.PutUint64(n[4:12], seq)
+	return n
+}
+
+func zeroBytes(b []byte) {
+	for i := range b {
+		b[i] = 0
+	}
+}
+
+// aeadConn wraps a raw TCP net.Conn with pure AES-256-GCM encrypted record framing,
+// ephemeral X25519 Forward Secrecy (PFS), directional session keys, and strictly
+// monotonic counter nonces (zero TLS ClientHello fingerprint, zero nonce reuse).
+type aeadConn struct {
+	net.Conn
+	txAEAD    cipher.AEAD
+	rxAEAD    cipher.AEAD
+	txPrefix  byte
+	rxPrefix  byte
+	txAAD     []byte
+	rxAAD     []byte
+	txSeq     uint64
+	rxSeq     uint64
+	writeMu   sync.Mutex
+	readMu    sync.Mutex
+	rBuf      []byte
+}
+
+func newAEADConnPFS(c net.Conn, psk string, shared, salt []byte, isClient bool) (*aeadConn, error) {
 	if tcp, ok := c.(*net.TCPConn); ok {
 		_ = tcp.SetNoDelay(true)
 		_ = tcp.SetReadBuffer(4 << 20)
 		_ = tcp.SetWriteBuffer(4 << 20)
 	}
-	h := hmac.New(sha256.New, []byte(psk))
-	h.Write([]byte("rahban-stealth:aead:v2:"))
-	h.Write(salt)
-	key := h.Sum(nil)
-	blk, err := aes.NewCipher(key)
+	c2sKey := deriveDirectionalKey(psk, shared, salt, "rahban-stealth:c2s:v3:")
+	s2cKey := deriveDirectionalKey(psk, shared, salt, "rahban-stealth:s2c:v3:")
+	defer zeroBytes(c2sKey)
+	defer zeroBytes(s2cKey)
+
+	c2sBlk, err := aes.NewCipher(c2sKey)
 	if err != nil {
 		return nil, err
 	}
-	aead, err := cipher.NewGCM(blk)
+	c2sAEAD, err := cipher.NewGCM(c2sBlk)
 	if err != nil {
 		return nil, err
 	}
-	return &aeadConn{Conn: c, aead: aead}, nil
+	s2cBlk, err := aes.NewCipher(s2cKey)
+	if err != nil {
+		return nil, err
+	}
+	s2cAEAD, err := cipher.NewGCM(s2cBlk)
+	if err != nil {
+		return nil, err
+	}
+	if isClient {
+		return &aeadConn{
+			Conn: c, txAEAD: c2sAEAD, rxAEAD: s2cAEAD,
+			txPrefix: 0x01, rxPrefix: 0x02,
+			txAAD: []byte("c2s:v3"), rxAAD: []byte("s2c:v3"),
+		}, nil
+	}
+	return &aeadConn{
+		Conn: c, txAEAD: s2cAEAD, rxAEAD: c2sAEAD,
+		txPrefix: 0x02, rxPrefix: 0x01,
+		txAAD: []byte("s2c:v3"), rxAAD: []byte("c2s:v3"),
+	}, nil
 }
 
 func (a *aeadConn) Write(p []byte) (int, error) {
@@ -410,13 +470,12 @@ func (a *aeadConn) Write(p []byte) (int, error) {
 		if len(chunk) > 32768 {
 			chunk = p[:32768]
 		}
-		nonce := make([]byte, a.aead.NonceSize())
-		_, _ = rand.Read(nonce)
-		ct := a.aead.Seal(nil, nonce, chunk, nil)
-		rec := make([]byte, 2+len(nonce)+len(ct))
-		binary.BigEndian.PutUint16(rec[0:2], uint16(len(nonce)+len(ct)))
-		copy(rec[2:2+len(nonce)], nonce)
-		copy(rec[2+len(nonce):], ct)
+		a.txSeq++
+		nonce := makeCounterNonce(a.txPrefix, a.txSeq)
+		ct := a.txAEAD.Seal(nil, nonce[:], chunk, a.txAAD)
+		rec := make([]byte, 2+len(ct))
+		binary.BigEndian.PutUint16(rec[0:2], uint16(len(ct)))
+		copy(rec[2:], ct)
 		if _, err := a.Conn.Write(rec); err != nil {
 			return total, err
 		}
@@ -439,15 +498,16 @@ func (a *aeadConn) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	rLen := int(binary.BigEndian.Uint16(lBuf[:]))
-	if rLen < a.aead.NonceSize()+a.aead.Overhead() {
+	if rLen < a.rxAEAD.Overhead() {
 		return 0, errors.New("corrupt stealth record")
 	}
 	rec := make([]byte, rLen)
 	if _, err := io.ReadFull(a.Conn, rec); err != nil {
 		return 0, err
 	}
-	ns := a.aead.NonceSize()
-	plain, err := a.aead.Open(nil, rec[:ns], rec[ns:], nil)
+	a.rxSeq++
+	nonce := makeCounterNonce(a.rxPrefix, a.rxSeq)
+	plain, err := a.rxAEAD.Open(nil, nonce[:], rec, a.rxAAD)
 	if err != nil {
 		return 0, err
 	}
@@ -735,21 +795,45 @@ func RunDual(cfg DualConfig) error {
 				}
 				go func(c net.Conn) {
 					_ = c.SetDeadline(time.Now().Add(8 * time.Second))
-					var salt [32]byte
-					if _, err := io.ReadFull(c, salt[:]); err != nil {
+					// Receive [salt(32)][clientPub(32)][clientAuthTag(32)]
+					var reqBuf [96]byte
+					if _, err := io.ReadFull(c, reqBuf[:]); err != nil {
 						_ = c.Close()
 						return
 					}
-					var gotTag [32]byte
-					if _, err := io.ReadFull(c, gotTag[:]); err != nil {
+					salt := reqBuf[0:32]
+					clientPubBytes := reqBuf[32:64]
+					gotTag := reqBuf[64:96]
+					if !hmac.Equal(gotTag, computeClientAuthTag(cfg.PSK, salt, clientPubBytes)) {
 						_ = c.Close()
 						return
 					}
-					if !hmac.Equal(gotTag[:], computeAuthTag(cfg.PSK, salt[:])) {
+					clientPub, err := ecdh.X25519().NewPublicKey(clientPubBytes)
+					if err != nil {
 						_ = c.Close()
 						return
 					}
-					ac, err := newAEADConn(c, cfg.PSK, salt[:])
+					serverPriv, err := ecdh.X25519().GenerateKey(rand.Reader)
+					if err != nil {
+						_ = c.Close()
+						return
+					}
+					shared, err := serverPriv.ECDH(clientPub)
+					if err != nil {
+						_ = c.Close()
+						return
+					}
+					defer zeroBytes(shared)
+					serverPubBytes := serverPriv.PublicKey().Bytes()
+					sTag := computeServerAuthTag(cfg.PSK, salt, clientPubBytes, serverPubBytes)
+					var respBuf [64]byte
+					copy(respBuf[0:32], serverPubBytes)
+					copy(respBuf[32:64], sTag)
+					if _, err := c.Write(respBuf[:]); err != nil {
+						_ = c.Close()
+						return
+					}
+					ac, err := newAEADConnPFS(c, cfg.PSK, shared, salt, false)
 					if err != nil {
 						_ = c.Close()
 						return
@@ -784,16 +868,47 @@ func RunDual(cfg DualConfig) error {
 		}
 		_ = raw.SetDeadline(time.Now().Add(8 * time.Second))
 		var salt [32]byte
-		_, _ = rand.Read(salt[:])
-		if _, err := raw.Write(salt[:]); err != nil {
+		if _, err := rand.Read(salt[:]); err != nil {
 			_ = raw.Close()
 			return nil, err
 		}
-		if _, err := raw.Write(computeAuthTag(cfg.PSK, salt[:])); err != nil {
+		clientPriv, err := ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
 			_ = raw.Close()
 			return nil, err
 		}
-		ac, err := newAEADConn(raw, cfg.PSK, salt[:])
+		clientPubBytes := clientPriv.PublicKey().Bytes()
+		var reqBuf [96]byte
+		copy(reqBuf[0:32], salt[:])
+		copy(reqBuf[32:64], clientPubBytes)
+		copy(reqBuf[64:96], computeClientAuthTag(cfg.PSK, salt[:], clientPubBytes))
+		if _, err := raw.Write(reqBuf[:]); err != nil {
+			_ = raw.Close()
+			return nil, err
+		}
+		var respBuf [64]byte
+		if _, err := io.ReadFull(raw, respBuf[:]); err != nil {
+			_ = raw.Close()
+			return nil, errors.New("psk auth rejected")
+		}
+		serverPubBytes := respBuf[0:32]
+		gotServerTag := respBuf[32:64]
+		if !hmac.Equal(gotServerTag, computeServerAuthTag(cfg.PSK, salt[:], clientPubBytes, serverPubBytes)) {
+			_ = raw.Close()
+			return nil, errors.New("server auth rejected")
+		}
+		serverPub, err := ecdh.X25519().NewPublicKey(serverPubBytes)
+		if err != nil {
+			_ = raw.Close()
+			return nil, err
+		}
+		shared, err := clientPriv.ECDH(serverPub)
+		if err != nil {
+			_ = raw.Close()
+			return nil, err
+		}
+		defer zeroBytes(shared)
+		ac, err := newAEADConnPFS(raw, cfg.PSK, shared, salt[:], true)
 		if err != nil {
 			_ = raw.Close()
 			return nil, err

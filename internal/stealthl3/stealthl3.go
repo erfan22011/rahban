@@ -45,8 +45,8 @@ type Config struct {
 	PeerIPv4   string // optional peer public IPv4
 	PeerIPv6   string // optional peer public IPv6
 	PSK        string
-	GREKey     uint32 // default 0x52483333 ("RH33")
-	ICMPID     uint16 // default 0x5248 ("RH")
+	GREKey     uint32 // auto-derived from PSK via HMAC-SHA256 when 0
+	ICMPID     uint16 // auto-derived from PSK via HMAC-SHA256 when 0
 }
 
 type ifReq struct {
@@ -151,7 +151,7 @@ func Run(cfg Config) error {
 		side = "iran"
 	}
 
-	aead, magic, err := deriveAEAD(cfg.PSK)
+	da, err := deriveDirAEAD(cfg.PSK, side)
 	if err != nil {
 		return err
 	}
@@ -175,13 +175,13 @@ func Run(cfg Config) error {
 	if side == "eu" {
 		myDir = 0x22
 	}
-	handleIncoming := func(c *carrier, raw []byte) {
-		kind, payload, ok := openPacketWithReplay(aead, magic, raw, &c.rxReplay)
+	handleIncoming := func(c *carrier, raw []byte) bool {
+		kind, payload, ok := openPacketWithReplay(da, raw, &c.rxReplay)
 		if !ok || len(payload) < 1 {
-			return
+			return false
 		}
 		if payload[0] == myDir {
-			return // ignore our own reflected packet from kernel ICMP echo
+			return false // ignore our own reflected packet from kernel ICMP echo
 		}
 		payload = payload[1:]
 		c.rxPkts.Add(1)
@@ -195,7 +195,7 @@ func Run(cfg Config) error {
 			tunWriteMu.Unlock()
 		case pktPing:
 			tagged := append([]byte{myDir}, payload...)
-			pong := sealPacketWithSeq(aead, magic, pktPong, c.txSeq.Add(1), tagged)
+			pong := sealPacketWithSeq(da, pktPong, c.txSeq.Add(1), tagged)
 			_ = c.sendFn(pong)
 		case pktPong:
 			c.lastPong.Store(time.Now().UnixNano())
@@ -213,6 +213,7 @@ func Run(cfg Config) error {
 				}
 			}
 		}
+		return true
 	}
 
 	// Choose ICMP message type per side/direction:
@@ -324,11 +325,11 @@ func Run(cfg Config) error {
 					if t != icmpEchoReq && t != icmpEchoRep {
 						continue
 					}
-					if t == icmpEchoReq {
+					// Only update lastReqID/lastReqSeq after AEAD authentication succeeds.
+					if handleIncoming(c, buf[8:n]) && t == icmpEchoReq {
 						lastReqID.Store(uint32(binary.BigEndian.Uint16(buf[4:6])))
 						lastReqSeq.Store(uint32(binary.BigEndian.Uint16(buf[6:8])))
 					}
-					handleIncoming(c, buf[8:n])
 				}
 			}()
 			log.Printf("carrier[icmp4] active -> %s (type=%d id=0x%x)", cfg.PeerIPv4, icmpType, cfg.ICMPID)
@@ -402,7 +403,7 @@ func Run(cfg Config) error {
 			binary.BigEndian.PutUint64(ts[:], uint64(time.Now().UnixNano()))
 			for _, c := range carriers {
 				tagged := append([]byte{myDir}, ts[:]...)
-				ping := sealPacketWithSeq(aead, magic, pktPing, c.txSeq.Add(1), tagged)
+				ping := sealPacketWithSeq(da, pktPing, c.txSeq.Add(1), tagged)
 				c.pingSent.Add(1)
 				_ = c.sendFn(ping)
 			}
@@ -457,7 +458,7 @@ func Run(cfg Config) error {
 			tagged := make([]byte, 1+n)
 			tagged[0] = myDir
 			copy(tagged[1:], buf[:n])
-			frame := sealPacketWithSeq(aead, magic, pktData, c.txSeq.Add(1), tagged)
+			frame := sealPacketWithSeq(da, pktData, c.txSeq.Add(1), tagged)
 			if err := c.sendFn(frame); err == nil {
 				c.txPkts.Add(1)
 				c.txBytes.Add(uint64(n))

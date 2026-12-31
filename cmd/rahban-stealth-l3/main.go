@@ -5,6 +5,8 @@ package main
 import (
 	"flag"
 	"log"
+	"os"
+	"strings"
 
 	"sentinel/internal/stealthl3"
 )
@@ -19,7 +21,17 @@ func main() {
 	peer4 := flag.String("peer4", "", "peer public IPv4")
 	peer6 := flag.String("peer6", "", "peer public IPv6 (optional)")
 	psk := flag.String("psk", "", "shared secret key")
+	pskFile := flag.String("psk-file", "", "path to 0600 file containing shared secret key")
 	flag.Parse()
+
+	secret := strings.TrimSpace(*psk)
+	if strings.TrimSpace(*pskFile) != "" {
+		b, err := os.ReadFile(strings.TrimSpace(*pskFile))
+		if err != nil {
+			log.Fatalf("failed to read -psk-file: %v", err)
+		}
+		secret = strings.TrimSpace(string(b))
+	}
 
 	if err := stealthl3.Run(stealthl3.Config{
 		Side:      *side,
@@ -30,7 +42,7 @@ func main() {
 		MTU:       *mtu,
 		PeerIPv4:  *peer4,
 		PeerIPv6:  *peer6,
-		PSK:       *psk,
+		PSK:       secret,
 	}); err != nil {
 		log.Fatal(err)
 	}
