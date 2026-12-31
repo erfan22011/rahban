@@ -596,6 +596,85 @@ WantedBy=multi-user.target
 		}
 		return CommandResult{OK: true, Status: "succeeded", Output: "ssh forward active via " + unitName}
 
+	case "rahban_stealth_l3":
+		bin := "/usr/local/bin/rahban-stealth-l3"
+		idRaw := strings.TrimSpace(p["tunnel_id"])
+		if idRaw == "" {
+			idRaw = iface
+		}
+		if !safeIDRe.MatchString(idRaw) {
+			return CommandResult{Status: "failed", ErrText: "invalid rahban_stealth_l3 tunnel id"}
+		}
+		if _, err := os.Stat(bin); err != nil {
+			return CommandResult{Status: "failed", ErrText: "binary_missing: rahban-stealth-l3 not installed at " + bin}
+		}
+		side := strings.ToLower(strings.TrimSpace(p["side"]))
+		if side != "eu" {
+			side = "iran"
+		}
+		dirMode := strings.ToLower(strings.TrimSpace(p["dir"]))
+		if dirMode != "direct" && dirMode != "auto" {
+			dirMode = "reverse"
+		}
+		l3Mode := strings.ToLower(strings.TrimSpace(p["l3_mode"]))
+		if l3Mode != "gre" && l3Mode != "icmp" && l3Mode != "both" {
+			l3Mode = "auto" // GRE primary + ICMP instant zero-drop backup
+		}
+		if tunCIDR == "" {
+			if side == "eu" {
+				tunCIDR = "10.240.99.2/30"
+			} else {
+				tunCIDR = "10.240.99.1/30"
+			}
+		}
+		psk := strings.TrimSpace(p["token"])
+		if psk == "" {
+			psk = "rahban-stealth-l3-" + idRaw
+		}
+		tunIface := iface
+		if !safeIfaceRe.MatchString(tunIface) {
+			tunIface = "rhsl3_" + idRaw
+			if len(tunIface) > 15 {
+				tunIface = tunIface[:15]
+			}
+		}
+		args := fmt.Sprintf("-side %s -dir %s -mode %s -tun %s -cidr %s -mtu 1360 -peer4 %s -psk %s",
+			side, dirMode, l3Mode, tunIface, tunCIDR, remoteIP, psk)
+		unitName := fmt.Sprintf("rahban-stealth-l3-%s.service", idRaw)
+		unit := fmt.Sprintf(`[Unit]
+Description=Rahban-Stealth-L3 GRE+ICMP Encrypted TUN (%s)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%s %s
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+`, idRaw, bin, args)
+		if err := os.WriteFile(filepath.Join("/etc/systemd/system", unitName), []byte(unit), 0o644); err != nil {
+			return CommandResult{Status: "failed", ErrText: err.Error()}
+		}
+		_, _ = exec.CommandContext(rCtx, "systemctl", "daemon-reload").CombinedOutput()
+		_, _ = exec.CommandContext(rCtx, "systemctl", "enable", "--", unitName).CombinedOutput()
+		if out, err := exec.CommandContext(rCtx, "systemctl", "restart", "--", unitName).CombinedOutput(); err != nil {
+			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
+		}
+		// Apply/refresh L3 TCP+UDP port forwarding (cleanup old rules first so removed ports disappear cleanly).
+		fwdMsg := ""
+		removeL3PortForwarding(rCtx, tunIface)
+		if p["enable_fwd"] == "true" && strings.TrimSpace(p["ports"]) != "" && strings.TrimSpace(p["peer_inner_ip"]) != "" {
+			if msg, ferr := applyL3PortForwarding(rCtx, tunIface, p["peer_inner_ip"], p["ports"]); ferr != nil {
+				fwdMsg = " | fwd_warn=" + ferr.Error()
+			} else if msg != "" {
+				fwdMsg = " | " + msg
+			}
+		}
+		return CommandResult{OK: true, Status: "succeeded", Output: fmt.Sprintf("rahban-stealth-l3 active via %s (tun=%s cidr=%s mode=%s)%s", unitName, tunIface, tunCIDR, l3Mode, fwdMsg)}
+
 	case "rahban_stealth":
 		bin := "/usr/local/bin/rahban-stealth"
 		idRaw := strings.TrimSpace(p["tunnel_id"])
@@ -833,7 +912,7 @@ func execOSTunnelDelete(ctx context.Context, p map[string]string) CommandResult 
 		if err != nil && !strings.Contains(string(out), "not loaded") && !strings.Contains(string(out), "does not exist") {
 			return CommandResult{Status: "failed", Output: strings.TrimSpace(string(out)), ErrText: err.Error()}
 		}
-	case "frp", "ssh", "sarab", "paqet", "rahban_stealth":
+	case "frp", "ssh", "sarab", "paqet", "rahban_stealth", "rahban_stealth_l3":
 		// STRICT SAFETY: only remove Rahban-managed units prefixed with rahban-.
 		idRaw := strings.TrimSpace(p["tunnel_id"])
 		if idRaw == "" {
@@ -845,6 +924,9 @@ func execOSTunnelDelete(ctx context.Context, p map[string]string) CommandResult 
 		var units []string
 		if tType == "frp" {
 			units = []string{"rahban-frps-" + idRaw + ".service", "rahban-frpc-" + idRaw + ".service"}
+		} else if tType == "rahban_stealth_l3" {
+			removeL3PortForwarding(rCtx, iface)
+			units = []string{"rahban-stealth-l3-" + idRaw + ".service"}
 		} else if tType == "rahban_stealth" {
 			units = []string{"rahban-stealth-" + idRaw + ".service"}
 		} else {

@@ -405,6 +405,19 @@ func probeDiscoveredTunnels(ctx context.Context, tuns []models.Tunnel) {
 						continue
 					}
 				}
+				if strings.HasPrefix(t.InterfaceName, "rahban-stealth-l3-") {
+					if ok, rtt, loss, reason := stealthL3SessionStats(ctx, t.InterfaceName); ok {
+						t.Status = models.TunnelHealthy
+						t.LatencyMs = rtt
+						t.PacketLossPct = loss
+						t.FailureReason = ""
+					} else {
+						t.Status = models.TunnelDown
+						t.PacketLossPct = 100
+						t.FailureReason = reason
+					}
+					continue
+				}
 				if strings.HasPrefix(t.InterfaceName, "rahban-stealth-") {
 					if ok, rtt, jit, loss, reason := stealthSessionStats(ctx, t.InterfaceName); ok {
 						t.Status = models.TunnelHealthy
@@ -427,6 +440,43 @@ func probeDiscoveredTunnels(ctx context.Context, tuns []models.Tunnel) {
 			}
 		}
 	}
+}
+
+func stealthL3SessionStats(ctx context.Context, unit string) (ok bool, rtt, loss float64, reason string) {
+	jCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(jCtx, "journalctl", "-u", unit, "-n", "12", "--no-pager", "-q").Output()
+	if err != nil {
+		return false, 0, 100, "journalctl unavailable"
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := lines[i]
+		if !strings.Contains(line, "l3 status:") {
+			continue
+		}
+		if !strings.Contains(line, "up=true") {
+			return false, 0, 100, "no active GRE or ICMP carrier"
+		}
+		// Prefer gre4 RTT when up, otherwise first alive carrier RTT.
+		seg := line
+		if idx := strings.Index(line, "gre4[up=true"); idx >= 0 {
+			seg = line[idx:]
+		} else if idx := strings.Index(line, "up=true"); idx >= 0 {
+			seg = line[idx:]
+		}
+		if idx := strings.Index(seg, "rtt="); idx >= 0 {
+			rest := seg[idx+4:]
+			end := 0
+			for end < len(rest) && ((rest[end] >= '0' && rest[end] <= '9') || rest[end] == '.') {
+				end++
+			}
+			v, _ := strconv.ParseFloat(rest[:end], 64)
+			return true, v, 0, ""
+		}
+		return true, 0, 0, ""
+	}
+	return false, 0, 100, "waiting for GRE/ICMP carrier handshake"
 }
 
 func stealthSessionStats(ctx context.Context, unit string) (ok bool, rtt, jit, loss float64, reason string) {

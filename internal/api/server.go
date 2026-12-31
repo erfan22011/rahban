@@ -951,7 +951,7 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 		baseParams["role"] = "server"
 		baseParams["token"] = security.RandomToken(16)
 	}
-	if tLowG == "rahban_stealth" {
+	if tLowG == "rahban_stealth" || tLowG == "rahban_stealth_l3" {
 		baseParams["side"] = "iran"
 		dirMode := strings.ToLower(strings.TrimSpace(t.StealthDir))
 		if dirMode != "direct" && dirMode != "reverse" {
@@ -969,8 +969,11 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 		baseParams["ip_version"] = ipVer
 		baseParams["pool"] = strconv.Itoa(poolN)
 		baseParams["token"] = security.RandomToken(16)
-		if t.TunnelPort <= 0 {
+		if tLowG == "rahban_stealth" && t.TunnelPort <= 0 {
 			baseParams["tunnel_port"] = "24443"
+		}
+		if tLowG == "rahban_stealth_l3" {
+			baseParams["l3_mode"] = "auto" // GRE primary + ICMP instant backup
 		}
 	}
 	if t.SourceServerID != "" {
@@ -984,7 +987,7 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 	// Automatically deploy the mirrored peer side for point-to-point kernel tunnels (gre, gre6, gre_link, ipip, sit, vxlan), frp/paqet, and rahban_stealth
 	if t.TargetServerID != "" && t.TargetServerID != t.SourceServerID {
 		tLower := strings.ToLower(string(t.Type))
-		if tLower == "gre" || tLower == "gre6" || tLower == "gre_link" || tLower == "ipip" || tLower == "sit" || tLower == "vxlan" || tLower == "frp" || tLower == "paqet" || tLower == "rahban_stealth" {
+		if tLower == "gre" || tLower == "gre6" || tLower == "gre_link" || tLower == "ipip" || tLower == "sit" || tLower == "vxlan" || tLower == "frp" || tLower == "paqet" || tLower == "rahban_stealth" || tLower == "rahban_stealth_l3" {
 			peerParams := make(map[string]string, len(baseParams))
 			for k, v := range baseParams {
 				peerParams[k] = v
@@ -995,7 +998,7 @@ func (s *Server) dispatchTunnelDeploy(t *models.Tunnel, action string) []string 
 			if tLower == "frp" || tLower == "paqet" {
 				peerParams["role"] = "client"
 			}
-			if tLower == "rahban_stealth" {
+			if tLower == "rahban_stealth" || tLower == "rahban_stealth_l3" {
 				peerParams["side"] = "eu"
 			}
 			if dstCIDR != "" {
@@ -1255,7 +1258,7 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request, p se
 						Params: map[string]string{
 							"tunnel_type":    string(oldType),
 							"interface_name": oldIface,
-							"tunnel_id":      strings.TrimPrefix(strings.TrimPrefix(strings.TrimSuffix(oldIface, ".service"), "rahban-stealth-"), "rahban-bh-"),
+							"tunnel_id":      strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSuffix(oldIface, ".service"), "rahban-stealth-l3-"), "rahban-stealth-"), "rahban-bh-"),
 							"rahban_id":      t.ID,
 						},
 						Status: "pending", CreatedAt: now, UpdatedAt: now,
@@ -3500,6 +3503,7 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 			_ = s.engine.Store.DeleteTunnel("local-svc-" + strings.TrimSuffix(t.InterfaceName, ".service"))
 			mergedIntoManaged := false
 			normIface := strings.TrimPrefix(strings.TrimSuffix(t.InterfaceName, ".service"), "rahban-bh-")
+			normIface = strings.TrimPrefix(normIface, "rahban-stealth-l3-")
 			normIface = strings.TrimPrefix(normIface, "rahban-stealth-")
 			for _, m := range s.engine.Store.ListTunnels() {
 				if m.Discovered {
@@ -3509,6 +3513,7 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				mIface := strings.TrimPrefix(strings.TrimSuffix(m.InterfaceName, ".service"), "rahban-bh-")
+				mIface = strings.TrimPrefix(mIface, "rahban-stealth-l3-")
 				mIface = strings.TrimPrefix(mIface, "rahban-stealth-")
 				if m.InterfaceName == t.InterfaceName || (normIface != "" && mIface == normIface) {
 					m.LastVerified = time.Now().UTC()

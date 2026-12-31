@@ -971,9 +971,10 @@ function renderMonitoring(tunnels) {
 const TUNNEL_CATALOG = [
   { id: "auto", label: "خودکار", transports: [{ v: "auto", label: "انتخاب خودکار بهترین مسیر" }] },
   {
-    id: "stealth", label: "Rahban-Stealth (دوحالته خودکار)",
+    id: "stealth", label: "Rahban-Stealth (اختصاصی راهبان)",
     transports: [
-      { v: "rahban_stealth", label: "Rahban-Stealth (Direct + Reverse Auto • IPv4/IPv6 • AES-256-GCM)" },
+      { v: "rahban_stealth_l3", label: "Rahban-Stealth L3 (GRE Primary + ICMP Backup • IP لوکال • TCP+UDP)" },
+      { v: "rahban_stealth", label: "Rahban-Stealth TCP (Direct + Reverse Auto • IPv4/IPv6 • AES-256-GCM)" },
     ],
   },
   {

@@ -75,6 +75,7 @@ const (
 	TunnelChisel          TunnelType = "chisel"
 	TunnelFRP             TunnelType = "frp"
 	TunnelRahbanStealth   TunnelType = "rahban_stealth"
+	TunnelRahbanStealthL3 TunnelType = "rahban_stealth_l3"
 )
 
 // TunnelStatus defines verified operational health of a tunnel.
