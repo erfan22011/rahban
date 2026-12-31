@@ -251,7 +251,7 @@ function applyThemeAndLang() {
     if (titleSpan) titleSpan.textContent = currentLang === "en" ? "Active Tunnels & Route Management" : "تانل‌های فعال و مدیریت مسیر";
   }
   const optHeads = document.querySelectorAll("#sub-tun-opt .card h3");
-  if (optHeads[1]) optHeads[1].textContent = currentLang === "en" ? "Optional 3X-UI / Xray Monitor (Default: OFF)" : "پایش اختیاری 3X-UI / Xray (پیش‌فرض: خاموش)";
+  if (optHeads[1]) optHeads[1].textContent = currentLang === "en" ? "Auto 3X-UI / Xray Monitor (Passwordless)" : "پایش خودکار 3X-UI / Xray (بدون نیاز به رمز)";
   const secHeads = document.querySelectorAll("#sub-set-security .card h3");
   if (secHeads[1]) secHeads[1].textContent = currentLang === "en" ? "Panel Domain SSL / TLS (Hot-Reload)" : "SSL / TLS دامنه پنل (Hot-Reload)";
   const infraHeads = document.querySelectorAll("#sub-set-infra .card h3");
@@ -271,10 +271,10 @@ function applyThemeAndLang() {
   setText("#discover-tunnels-msg", "اسکن فقط‌خواندنی (read-only) اینترفیس‌ها و سرویس‌های تانل قبلی سرور — بدون تغییر پیکربندی‌های موجود.", "Read-only scan of existing server tunnel interfaces and services — never modifies current configs.");
   setText("#btn-generate-tunnel span", "تولید خودکار مقادیر (Generate)", "Auto-Generate Values");
   setText("#traffic-audit-card h3", "ممیزی مصرف ترافیک واقعی، سربار تانل و ضریب دیتاسنتر", "Real Traffic Audit, Tunnel Overhead & Datacenter Billing Ratio");
-  setText("#ta-lbl-real", "کل ترافیک واقعی", "Total Real Payload");
-  setText("#ta-lbl-raw", "کل ترافیک تانل", "Total Tunnel Raw");
-  setText("#ta-lbl-ovh", "سربار / هدررفت", "Overhead / Waste");
-  setText("#ta-lbl-anom", "هشدار ضریب دیتاسنتر", "Billing Ratio Alerts");
+  setText("#ta-lbl-real", "ورودی زنده سرورها (Rx)", "Live Server Rx");
+  setText("#ta-lbl-raw", "خروجی زنده سرورها (Tx)", "Live Server Tx");
+  setText("#ta-lbl-ovh", "پهنای باند تانل‌ها", "Tunnel Throughput");
+  setText("#ta-lbl-anom", "جمع ترافیک 3X-UI", "Total 3X-UI Traffic");
   setText("#ta-submit-btn", "ثبت و محاسبه", "Record & Audit");
   const cfHeads = document.querySelectorAll("#tab-cloudflare h3");
   if (cfHeads[0]) cfHeads[0].textContent = en ? "DNS Accounts (Cloudflare & ArvanCloud)" : "حساب‌های DNS (Cloudflare & ArvanCloud)";
@@ -2306,7 +2306,7 @@ async function loadXUIState() {
   try {
     const cfg = await api("/api/v1/integrations/xui");
     const chk = document.getElementById("xui-enabled-toggle");
-    if (chk) chk.checked = Boolean(cfg && cfg.enabled);
+    if (chk && document.activeElement !== chk) chk.checked = Boolean(cfg && cfg.enabled);
     const list = cfg && cfg.enabled ? await api("/api/v1/integrations/xui/inbounds") : [];
     renderXUIInbounds(list, Boolean(cfg && cfg.enabled));
   } catch { /* ignore when not authed */ }
@@ -2725,9 +2725,14 @@ async function rollbackOptimize() {
       body: JSON.stringify({ server_id: serverId }),
     });
     if (txt) txt.textContent = res.message || "";
-    if (pre && res.manual_command) {
-      pre.style.display = "block";
-      pre.textContent = res.manual_command;
+    if (pre) {
+      if (res.manual_command) {
+        pre.style.display = "block";
+        pre.textContent = res.manual_command;
+      } else {
+        pre.textContent = "";
+        pre.style.display = "none";
+      }
     }
     refreshAll();
   } catch (e) {

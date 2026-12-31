@@ -24,6 +24,7 @@ import (
 	"sentinel/internal/integrations"
 	"sentinel/internal/models"
 	"sentinel/internal/notify"
+	"sentinel/internal/optimize"
 	"sentinel/internal/provider"
 	"sentinel/internal/security"
 	"sentinel/internal/traffic"
@@ -4013,6 +4014,10 @@ func (s *Server) handleOptimizeApply(w http.ResponseWriter, r *http.Request, p s
 			}
 		}
 	} else {
+		if _, ok := s.engine.Store.GetServer(target); !ok {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "server not found"})
+			return
+		}
 		targets = append(targets, target)
 	}
 	for _, sid := range targets {
@@ -4029,10 +4034,17 @@ func (s *Server) handleOptimizeApply(w http.ResponseWriter, r *http.Request, p s
 			queued++
 		}
 	}
-	res := s.engine.Optimize.Apply(r.Context(), in.Profile)
+	var res optimize.ApplyResult
+	if target == "" || target == "all" {
+		res = s.engine.Optimize.Apply(r.Context(), in.Profile)
+	}
 	msg := res.Message
 	if queued > 0 {
-		msg = fmt.Sprintf("دستور بهینه‌سازی (%s) برای %d سرور آنلاین صف‌بندی شد. %s", in.Profile, queued, res.Message)
+		if target == "" || target == "all" {
+			msg = fmt.Sprintf("دستور بهینه‌سازی (%s) برای %d سرور آنلاین صف‌بندی شد. %s", in.Profile, queued, res.Message)
+		} else {
+			msg = fmt.Sprintf("دستور بهینه‌سازی (%s) برای سرور انتخاب‌شده صف‌بندی شد.", in.Profile)
+		}
 	}
 	sev := "info"
 	if !res.Applied && queued == 0 {
@@ -4075,6 +4087,10 @@ func (s *Server) handleOptimizeRollback(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 	} else {
+		if _, ok := s.engine.Store.GetServer(target); !ok {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "server not found"})
+			return
+		}
 		targets = append(targets, target)
 	}
 	for _, sid := range targets {
@@ -4091,10 +4107,17 @@ func (s *Server) handleOptimizeRollback(w http.ResponseWriter, r *http.Request, 
 			queued++
 		}
 	}
-	res := s.engine.Optimize.Rollback(r.Context())
+	var res optimize.ApplyResult
+	if target == "" || target == "all" {
+		res = s.engine.Optimize.Rollback(r.Context())
+	}
 	msg := res.Message
 	if queued > 0 {
-		msg = fmt.Sprintf("دستور بازگردانی پیش‌فرض هسته برای %d سرور آنلاین صف‌بندی شد. %s", queued, res.Message)
+		if target == "" || target == "all" {
+			msg = fmt.Sprintf("دستور بازگردانی پیش‌فرض هسته برای %d سرور آنلاین صف‌بندی شد. %s", queued, res.Message)
+		} else {
+			msg = "دستور بازگردانی پیش‌فرض هسته برای سرور انتخاب‌شده صف‌بندی شد."
+		}
 	}
 	s.engine.RecordEvent(models.Event{
 		Type:     "optimize_rollback",
@@ -4281,6 +4304,12 @@ func (s *Server) handleTrafficAudit(w http.ResponseWriter, _ *http.Request, _ se
 	live := make([]liveRow, 0, len(servers))
 	var totalRx, totalTx, totalTunMbps float64
 	var totalXUIUp, totalXUIDown int64
+	// Sum unique managed tunnel throughput once so tunnels connecting two servers aren't double-counted.
+	for _, t := range tunnels {
+		if !t.Discovered {
+			totalTunMbps += t.ThroughputMbps
+		}
+	}
 	for _, srv := range servers {
 		online := !srv.LastHeartbeat.IsZero() && time.Since(srv.LastHeartbeat) < 90*time.Second
 		var tCnt int
@@ -4305,7 +4334,6 @@ func (s *Server) handleTrafficAudit(w http.ResponseWriter, _ *http.Request, _ se
 		}
 		totalRx += srv.Metrics.RxMbps
 		totalTx += srv.Metrics.TxMbps
-		totalTunMbps += tMbps
 		totalXUIUp += xUp
 		totalXUIDown += xDown
 		live = append(live, liveRow{
